@@ -1,6 +1,7 @@
 from dataclasses import FrozenInstanceError
 
 import pytest
+
 from pipeline_init.config.tokens import DEFAULT_NAME_PATTERN, Token, TokenKind
 
 NAME_MATCHES_DEFAULT_PATTERN_CASES = [
