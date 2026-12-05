@@ -60,6 +60,7 @@ VERSION_MATCHES_CASES = [
 ]
 INVALID_NAME_CONFIGURATION_CASES = [
     ("[", (), None, "pattern|regex|regular expression"),
+    ("", (), None, "pattern"),
     (None, ("x",), None, "values"),
     (None, (), 1, "width"),
 ]
@@ -74,6 +75,7 @@ INVALID_DIGIT_CONFIGURATION_CASES = [
     (None, (), None, "width"),
     (None, (), 0, "width"),
     (None, (), -1, "width"),
+    (None, (), True, "width"),
     ("x", (), 3, "pattern"),
     (None, ("x",), 3, "values"),
 ]
