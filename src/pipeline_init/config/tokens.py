@@ -42,6 +42,8 @@ class Token:
     def _validate_name(self) -> None:
         if self.values or self.width is not None:
             raise ValueError(f"{self.name}: NAME requires empty values and no width")
+        if self.pattern == "":
+            raise ValueError(f"{self.name}: pattern must not be empty")
         if self.pattern is not None:
             try:
                 re.compile(self.pattern)
@@ -57,7 +59,8 @@ class Token:
             raise ValueError(f"{self.name}: values contain duplicates")
 
     def _validate_digits(self) -> None:
-        if not isinstance(self.width, int) or self.width < 1:
+        # bool is a subclass of int, so True would otherwise pass as width 1.
+        if isinstance(self.width, bool) or not isinstance(self.width, int) or self.width < 1:
             raise ValueError(f"{self.name}: width must be an int >= 1")
         if self.pattern is not None or self.values:
             raise ValueError(f"{self.name}: digit tokens require no pattern and empty values")
@@ -65,7 +68,8 @@ class Token:
     def matches(self, value: str) -> bool:
         """Return whether the entire value follows this token's rule."""
         if self.kind is TokenKind.NAME:
-            return re.fullmatch(self.pattern or DEFAULT_NAME_PATTERN, value) is not None
+            pattern = DEFAULT_NAME_PATTERN if self.pattern is None else self.pattern
+            return re.fullmatch(pattern, value) is not None
         if self.kind is TokenKind.ENUM:
             return value in self.values
         if not value.isascii() or not value.isdigit():
