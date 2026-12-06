@@ -8,6 +8,8 @@ import re
 from dataclasses import dataclass
 
 DEFAULT_NAME_PATTERN = r"[a-z][a-z0-9]*"
+# Names of tokens, and of the template fields that refer to them.
+TOKEN_NAME_PATTERN = r"[a-z][a-z0-9_]*"
 
 
 class TokenKind(enum.Enum):
@@ -30,7 +32,7 @@ class Token:
     width: int | None = None
 
     def __post_init__(self) -> None:
-        if re.fullmatch(r"[a-z][a-z0-9_]*", self.name) is None:
+        if re.fullmatch(TOKEN_NAME_PATTERN, self.name) is None:
             raise ValueError(f"{self.name}: invalid token name")
         if self.kind is TokenKind.NAME:
             self._validate_name()

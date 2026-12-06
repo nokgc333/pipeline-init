@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-FIELD_NAME_PATTERN = r"[a-z][a-z0-9_]*"
+from pipeline_init.config.tokens import TOKEN_NAME_PATTERN
 
 
 @dataclass(frozen=True)
@@ -54,7 +54,7 @@ def parse_template(source: str) -> Template:
         if end == -1:
             raise TemplateError(source, index + 1, "unclosed field")
         name = source[index + 1 : end]
-        if re.fullmatch(FIELD_NAME_PATTERN, name) is None:
+        if re.fullmatch(TOKEN_NAME_PATTERN, name) is None:
             raise TemplateError(source, index + 1, "invalid field name")
         if literal_start < index:
             parts.append(Literal(source[literal_start:index]))
