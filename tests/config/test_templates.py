@@ -1,6 +1,7 @@
 from dataclasses import FrozenInstanceError
 
 import pytest
+
 from pipeline_init.config.templates import Field, Literal, Template, TemplateError, parse_template
 
 PARSE_TEMPLATE_CASES = [
