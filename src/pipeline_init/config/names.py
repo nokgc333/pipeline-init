@@ -18,7 +18,9 @@ class NameMismatchError(ValueError):
 
 def _token_pattern(token: Token) -> str:
     if token.kind is TokenKind.NAME:
-        return f"(?:{token.pattern or DEFAULT_NAME_PATTERN})"
+        pattern = DEFAULT_NAME_PATTERN if token.pattern is None else token.pattern
+        # Wrap the pattern so an alternation inside it stays within this field.
+        return f"(?:{pattern})"
     if token.kind is TokenKind.ENUM:
         return "|".join(re.escape(value) for value in sorted(token.values, key=len, reverse=True))
     return f"[0-9]{{{token.width}{',' if token.kind is TokenKind.VERSION else ''}}}"
