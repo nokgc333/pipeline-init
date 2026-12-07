@@ -32,14 +32,11 @@ def test_parse_inverts_format(asset: str, task: str, version: str, ext: str) -> 
 
 
 @settings(deadline=None)
-@given(text=st.text())
+@given(text=st.from_regex(example_rule().pattern, fullmatch=True))
 def test_format_inverts_parse(text: str) -> None:
+    # Random text almost never matches the rule, so generate names from the rule's own pattern.
     rule = example_rule()
-    try:
-        values = rule.parse(text)
-    except NameMismatchError:
-        return
-    assert rule.format(values) == text
+    assert rule.format(rule.parse(text)) == text
 
 
 @settings(deadline=None)
