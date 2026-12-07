@@ -78,7 +78,7 @@ def _read_dcc(data: object, source: str) -> dict[str, DccConfig]:
         enabled = table.get("enabled")
         if not isinstance(enabled, bool):
             raise ConfigError(source, f"dcc.{name}.enabled", "expected boolean")
-        settings = {key: value for key, value in table.items() if key != "enabled"}
+        settings = {key: item for key, item in table.items() if key != "enabled"}
         configs[name] = DccConfig(name, enabled, settings)
     return configs
 

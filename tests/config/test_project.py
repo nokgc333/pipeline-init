@@ -2,6 +2,7 @@ import warnings
 from pathlib import Path
 
 import pytest
+
 from pipeline_init.config.project import (
     ConfigError,
     ConfigWarning,
