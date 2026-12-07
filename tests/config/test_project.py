@@ -103,6 +103,16 @@ def test_load_config(tmp_path: Path) -> None:
     assert str(error.value).startswith(f"{path}: syntax: ")
 
 
+def test_warning_points_at_caller(tmp_path: Path) -> None:
+    path: Path = tmp_path / "pipeline.toml"
+    newer: str = VALID.replace('"1.0"', '"1.5"')
+    path.write_text(newer, encoding="utf-8")
+    with pytest.warns(ConfigWarning) as caught:
+        parse_config(newer)
+        load_config(path)
+    assert [warning.filename for warning in caught] == [__file__, __file__]
+
+
 @pytest.mark.parametrize("toml_text, location, reason_keyword", INVALID_CASES)
 def test_invalid_config(toml_text: str, location: str, reason_keyword: str) -> None:
     with pytest.raises(ConfigError) as error:
