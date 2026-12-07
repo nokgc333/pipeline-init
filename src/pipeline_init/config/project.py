@@ -1,0 +1,113 @@
+"""Load project configuration from TOML with source locations for validation errors."""
+
+import re
+import tomllib
+import warnings
+from dataclasses import dataclass
+from pathlib import Path
+
+SCHEMA_VERSION: tuple[int, int] = (1, 0)
+
+
+class ConfigError(ValueError):
+    def __init__(self, source: str, location: str, reason: str) -> None:
+        self.source = source
+        self.location = location
+        super().__init__(f"{source}: {location}: {reason}")
+
+
+class ConfigWarning(UserWarning):
+    pass
+
+
+@dataclass(frozen=True)
+class DccConfig:
+    name: str
+    enabled: bool
+    settings: dict[str, object]
+
+
+@dataclass(frozen=True)
+class ProjectConfig:
+    schema_version: str
+    name: str
+    ruleset: str
+    ruleset_version: str
+    dcc: dict[str, DccConfig]
+    tools: dict[str, dict[str, object]]
+
+
+def _require_table(data: object, source: str, location: str) -> dict[str, object]:
+    if not isinstance(data, dict):
+        raise ConfigError(source, location, "expected table")
+    return data
+
+
+def _read_pipeline(data: object, source: str) -> str:
+    version = _require_table(data, source, "pipeline").get("schema_version")
+    if not isinstance(version, str) or re.fullmatch(r"[0-9]+\.[0-9]+", version) is None:
+        raise ConfigError(source, "pipeline.schema_version", "expected MAJOR.MINOR")
+    major, minor = map(int, version.split("."))
+    if major != SCHEMA_VERSION[0]:
+        reason = f"unsupported major version {version} (supported: {SCHEMA_VERSION[0]}.x)"
+        raise ConfigError(source, "pipeline.schema_version", reason)
+    if minor > SCHEMA_VERSION[1]:
+        message = f"{source}: newer minor version {version}; unknown fields are ignored"
+        # Point at the caller of parse_config or load_config, not at this module.
+        warnings.warn(message, ConfigWarning, stacklevel=4)
+    return version
+
+
+def _read_project(data: object, source: str) -> tuple[str, str, str]:
+    table = _require_table(data, source, "project")
+    fields: list[str] = []
+    for key in ("name", "ruleset"):
+        value = table.get(key)
+        if not isinstance(value, str) or not value:
+            raise ConfigError(source, f"project.{key}", "expected non-empty string")
+        fields.append(value)
+    version = table.get("ruleset_version")
+    if not isinstance(version, str) or re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) is None:
+        raise ConfigError(source, "project.ruleset_version", "expected semantic version")
+    return fields[0], fields[1], version
+
+
+def _read_dcc(data: object, source: str) -> dict[str, DccConfig]:
+    configs: dict[str, DccConfig] = {}
+    for name, value in _require_table(data, source, "dcc").items():
+        table = _require_table(value, source, f"dcc.{name}")
+        enabled = table.get("enabled")
+        if not isinstance(enabled, bool):
+            raise ConfigError(source, f"dcc.{name}.enabled", "expected boolean")
+        settings = {key: item for key, item in table.items() if key != "enabled"}
+        configs[name] = DccConfig(name, enabled, settings)
+    return configs
+
+
+def _read_tool(data: object, source: str) -> dict[str, dict[str, object]]:
+    return {
+        name: dict(_require_table(value, source, f"tool.{name}"))
+        for name, value in _require_table(data, source, "tool").items()
+    }
+
+
+def _parse_config(text: str, source: str) -> ProjectConfig:
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigError(source, "syntax", str(error)) from error
+    schema_version = _read_pipeline(data.get("pipeline"), source)
+    return ProjectConfig(
+        schema_version,
+        *_read_project(data.get("project"), source),
+        _read_dcc(data.get("dcc", {}), source),
+        _read_tool(data.get("tool", {}), source),
+    )
+
+
+def parse_config(text: str, source: str = "<string>") -> ProjectConfig:
+    return _parse_config(text, source)
+
+
+def load_config(path: Path) -> ProjectConfig:
+    return _parse_config(path.read_text(encoding="utf-8"), str(path))
