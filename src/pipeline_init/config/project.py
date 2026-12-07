@@ -53,7 +53,8 @@ def _read_pipeline(data: object, source: str) -> str:
         raise ConfigError(source, "pipeline.schema_version", reason)
     if minor > SCHEMA_VERSION[1]:
         message = f"{source}: newer minor version {version}; unknown fields are ignored"
-        warnings.warn(message, ConfigWarning, stacklevel=3)
+        # Point at the caller of parse_config or load_config, not at this module.
+        warnings.warn(message, ConfigWarning, stacklevel=4)
     return version
 
 
@@ -90,7 +91,7 @@ def _read_tool(data: object, source: str) -> dict[str, dict[str, object]]:
     }
 
 
-def parse_config(text: str, source: str = "<string>") -> ProjectConfig:
+def _parse_config(text: str, source: str) -> ProjectConfig:
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
@@ -104,5 +105,9 @@ def parse_config(text: str, source: str = "<string>") -> ProjectConfig:
     )
 
 
+def parse_config(text: str, source: str = "<string>") -> ProjectConfig:
+    return _parse_config(text, source)
+
+
 def load_config(path: Path) -> ProjectConfig:
-    return parse_config(path.read_text(encoding="utf-8"), str(path))
+    return _parse_config(path.read_text(encoding="utf-8"), str(path))
