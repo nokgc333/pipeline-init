@@ -69,6 +69,12 @@ INVALID_CASES: list[object] = [
         id="template-error",
     ),
     pytest.param(
+        VALID.replace('kind = "name"', 'kind = "name"\npattern = "(?P<asset>x)"'),
+        "templates.file",
+        "invalid pattern",
+        id="pattern-clash",
+    ),
+    pytest.param(
         VALID.replace("{asset}", "{bad}"),
         "templates.file",
         "undefined token: bad",
