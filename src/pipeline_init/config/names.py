@@ -59,7 +59,11 @@ class NameRule:
             if name not in by_name:
                 raise NameRuleError(f"undefined token: {name}")
             ordered.append(by_name[name])
-        return cls(template, tuple(ordered))
+        try:
+            return cls(template, tuple(ordered))
+        except re.error as error:
+            # A token pattern can be valid alone and still clash with the combined pattern.
+            raise NameRuleError(f"invalid pattern: {error}") from error
 
     def format(self, values: Mapping[str, str]) -> str:
         for token in self.tokens:
