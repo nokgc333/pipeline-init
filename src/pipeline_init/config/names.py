@@ -74,10 +74,14 @@ class NameRule:
         for name in values:
             if name not in self.template.field_names:
                 raise NameMismatchError(f"unknown value: {name}")
-        return "".join(
+        name = "".join(
             part.text if isinstance(part, Literal) else values[part.name]
             for part in self.template.parts
         )
+        # A value may contain the text between fields, so the name could split differently.
+        if self.parse(name) != {token.name: values[token.name] for token in self.tokens}:
+            raise NameMismatchError(f"ambiguous values: {name!r} splits into different values")
+        return name
 
     def parse(self, name: str) -> dict[str, str]:
         match = self.pattern.fullmatch(name)
