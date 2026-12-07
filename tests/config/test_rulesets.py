@@ -1,0 +1,119 @@
+from pathlib import Path
+
+import pytest
+
+from pipeline_init.config.rulesets import Ruleset, RulesetError, load_ruleset, parse_ruleset
+from pipeline_init.config.tokens import Token, TokenKind
+
+VALID: str = """[ruleset]
+name = "game-ue"
+version = "1.0.0"
+
+[tokens.asset]
+kind = "name"
+
+[tokens.task]
+kind = "enum"
+values = ["model", "rig", "anim"]
+
+[tokens.version]
+kind = "version"
+width = 3
+
+[tokens.ext]
+kind = "enum"
+values = ["blend", "fbx"]
+
+[templates]
+file = "{asset}_{task}_v{version}.{ext}"
+"""
+
+INVALID_CASES: list[object] = [
+    pytest.param("[ruleset\n", "syntax", "line 1, column", id="syntax"),
+    pytest.param("", "ruleset", "table", id="ruleset"),
+    pytest.param(VALID.replace("name =", "other ="), "ruleset.name", "string", id="name"),
+    pytest.param(VALID.replace("1.0.0", "1"), "ruleset.version", "semantic version", id="version"),
+    pytest.param(VALID.split("[tokens.asset]")[0], "tokens", "table", id="tokens"),
+    pytest.param(VALID + "[tokens]\nbad = 1\n", "tokens.bad", "table", id="token-table"),
+    pytest.param(VALID.replace("width", "bad"), "tokens.version.bad", "unknown key", id="key"),
+    pytest.param(VALID.replace('kind = "name"', ""), "tokens.asset.kind", "None", id="no-kind"),
+    pytest.param(VALID.replace('"name"', "1"), "tokens.asset.kind", "1", id="kind-type"),
+    pytest.param(
+        VALID.replace('"name"', '"numbr"'), "tokens.asset.kind", "'numbr'", id="unknown-kind"
+    ),
+    pytest.param(
+        VALID.replace("[tokens.asset]", "[tokens.asset]\npattern = 1"),
+        "tokens.asset.pattern",
+        "string",
+        id="pattern",
+    ),
+    pytest.param(
+        VALID.replace('"model"', "1"), "tokens.task.values", "array of strings", id="values"
+    ),
+    pytest.param(VALID.replace("3", '"3"'), "tokens.version.width", "integer", id="width"),
+    pytest.param(VALID.replace("3", "true"), "tokens.version.width", "integer", id="bool"),
+    pytest.param(
+        VALID.replace('"name"', '"number"'),
+        "tokens.asset",
+        "width must be an int >= 1",
+        id="token-error",
+    ),
+    pytest.param(VALID.split("[templates]")[0], "templates", "table", id="templates"),
+    pytest.param(
+        VALID.split("file =")[0] + "file = 1", "templates.file", "string", id="template-type"
+    ),
+    pytest.param(
+        VALID.replace("{asset}", "}"),
+        "templates.file",
+        "unmatched closing brace",
+        id="template-error",
+    ),
+    pytest.param(
+        VALID.replace("{asset}", "{bad}"),
+        "templates.file",
+        "undefined token: bad",
+        id="undefined-token",
+    ),
+]
+
+
+def test_parse_ruleset() -> None:
+    ruleset: Ruleset = parse_ruleset(VALID)
+    assert ruleset.name == "game-ue"
+    assert ruleset.version == "1.0.0"
+    assert ruleset.tokens == (
+        Token("asset", TokenKind.NAME),
+        Token("task", TokenKind.ENUM, values=("model", "rig", "anim")),
+        Token("version", TokenKind.VERSION, width=3),
+        Token("ext", TokenKind.ENUM, values=("blend", "fbx")),
+    )
+    assert list(ruleset.templates) == ["file"]
+    assert ruleset.templates["file"].parse("chair_model_v003.blend") == {
+        "asset": "chair",
+        "task": "model",
+        "version": "003",
+        "ext": "blend",
+    }
+
+
+def test_load_ruleset(tmp_path: Path) -> None:
+    path = tmp_path / "ruleset.toml"
+    path.write_text(VALID, encoding="utf-8")
+    assert load_ruleset(path) == parse_ruleset(VALID)
+    path.write_text("[ruleset\n", encoding="utf-8")
+    with pytest.raises(RulesetError) as error:
+        load_ruleset(path)
+    assert error.value.source == str(path)
+    assert str(error.value).startswith(f"{path}: syntax: ")
+
+
+@pytest.mark.parametrize("toml_text, location, reason_keyword", INVALID_CASES)
+def test_invalid_ruleset(toml_text: str, location: str, reason_keyword: str) -> None:
+    with pytest.raises(RulesetError) as error:
+        parse_ruleset(toml_text)
+    assert isinstance(error.value, ValueError)
+    assert error.value.location == location
+    assert reason_keyword in str(error.value)
+    assert str(error.value).startswith("<string>: ")
+    if location.endswith(".kind"):
+        assert "kind" in str(error.value)
