@@ -18,6 +18,9 @@ classifiers = [
 ]
 keywords = ["pipeline", "dcc", "project-setup", "naming", "game-development"]
 
+[project.scripts]
+pipeline-init = "pipeline_init.cli:main"
+
 [project.urls]
 Repository = "https://github.com/nokgc333/pipeline-init"
 
