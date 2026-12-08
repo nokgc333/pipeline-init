@@ -6,15 +6,14 @@ import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
+from pipeline_init.errors import PipelineInitError
+
 SCHEMA_VERSION: tuple[int, int] = (1, 0)
 CONFIG_FILENAME: str = "pipeline.toml"
 
 
-class ConfigError(ValueError):
-    def __init__(self, source: str, location: str, reason: str) -> None:
-        self.source = source
-        self.location = location
-        super().__init__(f"{source}: {location}: {reason}")
+class ConfigError(PipelineInitError):
+    """Invalid project configuration."""
 
 
 class ConfigWarning(UserWarning):

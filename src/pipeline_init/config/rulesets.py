@@ -8,13 +8,11 @@ from pathlib import Path
 from pipeline_init.config.names import NameRule, NameRuleError
 from pipeline_init.config.templates import TemplateError, parse_template
 from pipeline_init.config.tokens import Token, TokenKind
+from pipeline_init.errors import PipelineInitError
 
 
-class RulesetError(ValueError):
-    def __init__(self, source: str, location: str, reason: str) -> None:
-        self.source = source
-        self.location = location
-        super().__init__(f"{source}: {location}: {reason}")
+class RulesetError(PipelineInitError):
+    """Invalid naming ruleset."""
 
 
 @dataclass(frozen=True)
