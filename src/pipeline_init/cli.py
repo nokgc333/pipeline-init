@@ -8,6 +8,13 @@ from enum import IntEnum
 
 from pipeline_init import __version__
 from pipeline_init.errors import PipelineInitError
+from pipeline_init.output import (
+    INTERNAL_ERROR_DETAILS,
+    CommandResult,
+    OutputFormat,
+    error_details,
+    render_json,
+)
 
 
 class ExitCode(IntEnum):
@@ -25,18 +32,40 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the command-line argument parser."""
     parser = argparse.ArgumentParser(prog="pipeline-init", description="Manage project pipelines.")
     parser.add_argument("--version", action="version", version=f"pipeline-init {__version__}")
-    parser.add_argument(
-        "--debug", action="store_true", help="show the traceback of unexpected errors"
-    )
+    formats = ["human", "json"]
+    parser.add_argument("--format", choices=formats, default="human", dest="output_format")
+    parser.add_argument("--debug", action="store_true", help="show unexpected error tracebacks")
     return parser
 
 
-def run(command: Callable[[], int], *, debug: bool = False) -> int:
+def _print_json(
+    name: str,
+    output_format: OutputFormat,
+    exit_code: int,
+    result: dict[str, object] | None,
+    error: dict[str, str | None] | None,
+) -> None:
+    if output_format == "json":
+        print(render_json(name, exit_code, result, error))
+
+
+def run(
+    name: str,
+    command: Callable[[], CommandResult],
+    *,
+    debug: bool = False,
+    output_format: OutputFormat = "human",
+) -> int:
     """Run a command and translate errors into exit codes."""
     try:
-        return command()
+        result = command()
+        if output_format == "human" and result.text:
+            print(result.text)
+        _print_json(name, output_format, result.exit_code, result.data, None)
+        return result.exit_code
     except PipelineInitError as error:
         print(f"error: {error}", file=sys.stderr)
+        _print_json(name, output_format, ExitCode.INVALID_CONFIG, None, error_details(error))
         return ExitCode.INVALID_CONFIG
     except Exception:
         # Catch unexpected errors at the CLI boundary to provide a stable exit code.
@@ -47,12 +76,14 @@ def run(command: Callable[[], int], *, debug: bool = False) -> int:
                 "error: unexpected internal error (run again with --debug for details)",
                 file=sys.stderr,
             )
+        _print_json(name, output_format, ExitCode.INTERNAL, None, INTERNAL_ERROR_DETAILS)
         return ExitCode.INTERNAL
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse arguments and report usage until commands are available."""
     parser = build_parser()
-    parser.parse_args(argv)
+    args = argparse.Namespace()
+    parser.parse_args(argv, namespace=args)
     parser.print_usage(sys.stderr)
     return ExitCode.USAGE
