@@ -104,7 +104,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_usage(sys.stderr)
         return ExitCode.USAGE
     return run(
-        "init",
+        args.command,
         lambda: init_project(
             args.path, args.name, args.ruleset, args.dcc or [], dry_run=args.dry_run
         ),
