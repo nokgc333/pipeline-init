@@ -1,8 +1,8 @@
 import pytest
-from pipeline_init.errors import PipelineInitError
 
 from pipeline_init.config.project import ConfigError
 from pipeline_init.config.rulesets import RulesetError
+from pipeline_init.errors import PipelineInitError
 
 
 @pytest.mark.parametrize("error_type", [ConfigError, RulesetError])

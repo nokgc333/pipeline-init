@@ -2,12 +2,12 @@ import runpy
 import sys
 
 import pytest
-from pipeline_init.cli import ExitCode, main, run
-from pipeline_init.errors import PipelineInitError
 
 from pipeline_init import __version__
+from pipeline_init.cli import ExitCode, main, run
 from pipeline_init.config.project import ConfigError
 from pipeline_init.config.rulesets import RulesetError
+from pipeline_init.errors import PipelineInitError
 
 
 def raise_runtime_error() -> int:
@@ -45,7 +45,7 @@ def test_unknown_option(capsys: pytest.CaptureFixture[str]) -> None:
 
 def test_no_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert main([]) == ExitCode.USAGE
-    captured: pytest.CaptureResult[str] = capsys.readouterr()
+    captured = capsys.readouterr()
     assert "usage:" in captured.err
     assert captured.out == ""
 
@@ -67,7 +67,7 @@ def test_run_invalid_config(error: PipelineInitError, capsys: pytest.CaptureFixt
         raise error
 
     assert run(raise_config_error) == ExitCode.INVALID_CONFIG
-    captured: pytest.CaptureResult[str] = capsys.readouterr()
+    captured = capsys.readouterr()
     assert captured.err == f"error: {error}\n"
     assert captured.out == ""
 
@@ -75,7 +75,7 @@ def test_run_invalid_config(error: PipelineInitError, capsys: pytest.CaptureFixt
 @pytest.mark.parametrize("debug", [False, True])
 def test_run_internal_error(debug: bool, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(raise_runtime_error, debug=debug) == ExitCode.INTERNAL
-    captured: pytest.CaptureResult[str] = capsys.readouterr()
+    captured = capsys.readouterr()
     assert captured.out == ""
     if debug:
         assert "Traceback" in captured.err
