@@ -1,0 +1,46 @@
+"""Render structured command results and error details."""
+
+import json
+from dataclasses import dataclass
+from typing import Literal
+
+from pipeline_init.errors import PipelineInitError
+
+OUTPUT_SCHEMA_VERSION: str = "1.0"
+OutputFormat = Literal["human", "json"]
+INTERNAL_ERROR_DETAILS: dict[str, str | None] = {
+    "source": None,
+    "location": None,
+    "reason": "unexpected internal error",
+}
+
+
+@dataclass(frozen=True)
+class CommandResult:
+    """Store a command's exit code, human text, and machine data."""
+
+    exit_code: int
+    text: str = ""
+    data: dict[str, object] | None = None
+
+
+def render_json(
+    command: str,
+    exit_code: int,
+    result: dict[str, object] | None,
+    error: dict[str, str | None] | None,
+) -> str:
+    """Serialize a command outcome using the versioned output schema."""
+    payload = {
+        "schema_version": OUTPUT_SCHEMA_VERSION,
+        "command": command,
+        "exit_code": int(exit_code),
+        "result": result,
+        "error": error,
+    }
+    return json.dumps(payload, indent=2, ensure_ascii=False)
+
+
+def error_details(error: PipelineInitError) -> dict[str, str | None]:
+    """Extract the source, location, and reason of a configuration error."""
+    return {"source": error.source, "location": error.location, "reason": error.reason}

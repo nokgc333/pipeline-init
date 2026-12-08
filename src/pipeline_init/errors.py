@@ -7,4 +7,5 @@ class PipelineInitError(ValueError):
     def __init__(self, source: str, location: str, reason: str) -> None:
         self.source = source
         self.location = location
+        self.reason = reason
         super().__init__(f"{source}: {location}: {reason}")
