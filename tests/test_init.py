@@ -1,11 +1,12 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
-from pipeline_init.init import init_project, render_config
 
 from pipeline_init.config.project import ConfigError, parse_config
 from pipeline_init.config.rulesets import Ruleset, RulesetError, load_ruleset
 from pipeline_init.errors import ConflictError, PipelineInitError
+from pipeline_init.init import init_project, render_config
 from pipeline_init.output import CommandResult
 
 
@@ -117,3 +118,20 @@ def test_init_empty_name(tmp_path: Path, ruleset_path: Path) -> None:
         init_project(target, "", ruleset_path, [])
     assert error.value.location == "project.name"
     assert not target.exists()
+
+
+def test_init_config_created_meanwhile(
+    tmp_path: Path, ruleset_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target: Path = tmp_path / "project"
+    config: Path = target / "pipeline.toml"
+    mkdir = Path.mkdir
+
+    def mkdir_then_create_config(self: Path, *args: Any, **kwargs: Any) -> None:
+        mkdir(self, *args, **kwargs)
+        config.write_text("other", encoding="utf-8")
+
+    monkeypatch.setattr(Path, "mkdir", mkdir_then_create_config)
+    with pytest.raises(ConflictError):
+        init_project(target, "sample-game", ruleset_path, [])
+    assert config.read_text(encoding="utf-8") == "other"
