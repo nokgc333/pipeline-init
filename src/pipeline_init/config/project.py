@@ -119,8 +119,8 @@ def find_config(start: Path) -> Path:
     directory = start.resolve()
     if not directory.is_dir():
         directory = directory.parent
-    for parent in (directory, *directory.parents):
-        path = parent / CONFIG_FILENAME
+    for folder in (directory, *directory.parents):
+        path = folder / CONFIG_FILENAME
         if path.is_file():
             return path
     raise ConfigError(str(start), CONFIG_FILENAME, "not found in this directory or any parent")
@@ -128,5 +128,6 @@ def find_config(start: Path) -> Path:
 
 def load(start: Path) -> ProjectConfig:
     """Find and load the nearest project configuration from the starting path."""
+    # Call _parse_config directly so the version warning still points at the caller of load.
     path = find_config(start)
     return _parse_config(path.read_text(encoding="utf-8"), str(path))
