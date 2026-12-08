@@ -4,13 +4,13 @@ import sys
 from collections.abc import Callable
 
 import pytest
-from pipeline_init.output import INTERNAL_ERROR_DETAILS, CommandResult, error_details
 
 from pipeline_init import __version__
 from pipeline_init.cli import ExitCode, main, run
 from pipeline_init.config.project import ConfigError
 from pipeline_init.config.rulesets import RulesetError
 from pipeline_init.errors import PipelineInitError
+from pipeline_init.output import INTERNAL_ERROR_DETAILS, CommandResult, error_details
 
 
 def raise_runtime_error() -> CommandResult:

@@ -1,14 +1,13 @@
 import json
 
+from pipeline_init.cli import ExitCode
+from pipeline_init.config.project import ConfigError
 from pipeline_init.output import (
     INTERNAL_ERROR_DETAILS,
     CommandResult,
     error_details,
     render_json,
 )
-
-from pipeline_init.cli import ExitCode
-from pipeline_init.config.project import ConfigError
 
 
 def test_render_json_success() -> None:

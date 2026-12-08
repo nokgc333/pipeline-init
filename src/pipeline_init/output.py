@@ -8,9 +8,11 @@ from pipeline_init.errors import PipelineInitError
 
 OUTPUT_SCHEMA_VERSION: str = "1.0"
 OutputFormat = Literal["human", "json"]
-INTERNAL_ERROR_DETAILS: dict[str, str | None] = dict(
-    source=None, location=None, reason="unexpected internal error"
-)
+INTERNAL_ERROR_DETAILS: dict[str, str | None] = {
+    "source": None,
+    "location": None,
+    "reason": "unexpected internal error",
+}
 
 
 @dataclass(frozen=True)

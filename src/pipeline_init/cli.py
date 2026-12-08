@@ -5,6 +5,7 @@ import sys
 import traceback
 from collections.abc import Callable, Sequence
 from enum import IntEnum
+from typing import get_args
 
 from pipeline_init import __version__
 from pipeline_init.errors import PipelineInitError
@@ -32,8 +33,13 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the command-line argument parser."""
     parser = argparse.ArgumentParser(prog="pipeline-init", description="Manage project pipelines.")
     parser.add_argument("--version", action="version", version=f"pipeline-init {__version__}")
-    formats = ["human", "json"]
-    parser.add_argument("--format", choices=formats, default="human", dest="output_format")
+    parser.add_argument(
+        "--format",
+        choices=get_args(OutputFormat),
+        default="human",
+        dest="output_format",
+        help="write human text or one json document to standard output",
+    )
     parser.add_argument("--debug", action="store_true", help="show unexpected error tracebacks")
     return parser
 
@@ -83,7 +89,6 @@ def run(
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse arguments and report usage until commands are available."""
     parser = build_parser()
-    args = argparse.Namespace()
-    parser.parse_args(argv, namespace=args)
+    parser.parse_args(argv)
     parser.print_usage(sys.stderr)
     return ExitCode.USAGE
