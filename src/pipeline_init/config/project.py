@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 SCHEMA_VERSION: tuple[int, int] = (1, 0)
+CONFIG_FILENAME: str = "pipeline.toml"
 
 
 class ConfigError(ValueError):
@@ -110,4 +111,22 @@ def parse_config(text: str, source: str = "<string>") -> ProjectConfig:
 
 
 def load_config(path: Path) -> ProjectConfig:
+    return _parse_config(path.read_text(encoding="utf-8"), str(path))
+
+
+def find_config(start: Path) -> Path:
+    """Find the nearest configuration file in the starting directory or its parents."""
+    directory = start.resolve()
+    if not directory.is_dir():
+        directory = directory.parent
+    for parent in (directory, *directory.parents):
+        path = parent / CONFIG_FILENAME
+        if path.is_file():
+            return path
+    raise ConfigError(str(start), CONFIG_FILENAME, "not found in this directory or any parent")
+
+
+def load(start: Path) -> ProjectConfig:
+    """Find and load the nearest project configuration from the starting path."""
+    path = find_config(start)
     return _parse_config(path.read_text(encoding="utf-8"), str(path))
