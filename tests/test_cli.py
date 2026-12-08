@@ -1,7 +1,10 @@
+import json
 import runpy
 import sys
+from collections.abc import Callable
 
 import pytest
+from pipeline_init.output import INTERNAL_ERROR_DETAILS, CommandResult, error_details
 
 from pipeline_init import __version__
 from pipeline_init.cli import ExitCode, main, run
@@ -10,12 +13,16 @@ from pipeline_init.config.rulesets import RulesetError
 from pipeline_init.errors import PipelineInitError
 
 
-def raise_runtime_error() -> int:
+def raise_runtime_error() -> CommandResult:
     raise RuntimeError("boom")
 
 
-def raise_keyboard_interrupt() -> int:
+def raise_keyboard_interrupt() -> CommandResult:
     raise KeyboardInterrupt
+
+
+def raise_config_error() -> CommandResult:
+    raise ConfigError("p.toml", "project.name", "expected non-empty string")
 
 
 def test_exit_codes() -> None:
@@ -43,16 +50,26 @@ def test_unknown_option(capsys: pytest.CaptureFixture[str]) -> None:
     assert "usage:" in capsys.readouterr().err
 
 
-def test_no_command(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main([]) == ExitCode.USAGE
+@pytest.mark.parametrize("argv", [[], ["--format", "json"]])
+def test_no_command(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(argv) == ExitCode.USAGE
     captured = capsys.readouterr()
     assert "usage:" in captured.err
     assert captured.out == ""
 
 
-def test_run_success() -> None:
-    assert run(lambda: 0) == ExitCode.OK
-    assert run(lambda: ExitCode.VIOLATIONS) == ExitCode.VIOLATIONS
+def test_run_success(capsys: pytest.CaptureFixture[str]) -> None:
+    assert run("demo", lambda: CommandResult(0)) == ExitCode.OK
+    assert capsys.readouterr().out == ""
+    assert run("demo", lambda: CommandResult(ExitCode.VIOLATIONS)) == ExitCode.VIOLATIONS
+
+
+@pytest.mark.parametrize("text, expected", [("hello", "hello\n"), ("", "")])
+def test_run_human_output(text: str, expected: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run("demo", lambda: CommandResult(0, text)) == ExitCode.OK
+    captured = capsys.readouterr()
+    assert captured.out == expected
+    assert captured.err == ""
 
 
 @pytest.mark.parametrize(
@@ -63,10 +80,10 @@ def test_run_success() -> None:
     ],
 )
 def test_run_invalid_config(error: PipelineInitError, capsys: pytest.CaptureFixture[str]) -> None:
-    def raise_config_error() -> int:
+    def command() -> CommandResult:
         raise error
 
-    assert run(raise_config_error) == ExitCode.INVALID_CONFIG
+    assert run("demo", command) == ExitCode.INVALID_CONFIG
     captured = capsys.readouterr()
     assert captured.err == f"error: {error}\n"
     assert captured.out == ""
@@ -74,7 +91,7 @@ def test_run_invalid_config(error: PipelineInitError, capsys: pytest.CaptureFixt
 
 @pytest.mark.parametrize("debug", [False, True])
 def test_run_internal_error(debug: bool, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(raise_runtime_error, debug=debug) == ExitCode.INTERNAL
+    assert run("demo", raise_runtime_error, debug=debug) == ExitCode.INTERNAL
     captured = capsys.readouterr()
     assert captured.out == ""
     if debug:
@@ -88,7 +105,60 @@ def test_run_internal_error(debug: bool, capsys: pytest.CaptureFixture[str]) -> 
 
 def test_run_keyboard_interrupt() -> None:
     with pytest.raises(KeyboardInterrupt):
-        run(raise_keyboard_interrupt)
+        run("demo", raise_keyboard_interrupt)
+
+
+@pytest.mark.parametrize(
+    "command, expected_code, expected_result, expected_error",
+    [
+        (lambda: CommandResult(0, data={"n": 1}), 0, {"n": 1}, None),
+        (lambda: CommandResult(ExitCode.VIOLATIONS), 1, None, None),
+        (
+            raise_config_error,
+            3,
+            None,
+            error_details(ConfigError("p.toml", "project.name", "expected non-empty string")),
+        ),
+        (raise_runtime_error, 5, None, INTERNAL_ERROR_DETAILS),
+    ],
+)
+def test_run_json(
+    command: Callable[[], CommandResult],
+    expected_code: int,
+    expected_result: dict[str, object] | None,
+    expected_error: dict[str, str | None] | None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code = run("demo", command, output_format="json")
+    captured = capsys.readouterr()
+    parsed = json.loads(captured.out)
+    assert code == expected_code
+    assert parsed["exit_code"] == code
+    assert parsed["command"] == "demo"
+    assert parsed["result"] == expected_result
+    assert parsed["error"] == expected_error
+    if expected_error is not None:
+        assert captured.err.startswith("error: ")
+    else:
+        assert captured.err == ""
+
+
+def test_run_json_unserializable_data(capsys: pytest.CaptureFixture[str]) -> None:
+    code = run("demo", lambda: CommandResult(0, data={"bad": object()}), output_format="json")
+    captured = capsys.readouterr()
+    parsed = json.loads(captured.out)
+    assert code == ExitCode.INTERNAL
+    assert parsed["exit_code"] == code
+    assert parsed["command"] == "demo"
+    assert parsed["result"] is None
+    assert parsed["error"] == INTERNAL_ERROR_DETAILS
+    assert captured.err.startswith("error: ")
+
+
+def test_invalid_format() -> None:
+    with pytest.raises(SystemExit) as error:
+        main(["--format", "xml"])
+    assert error.value.code == 2
 
 
 def test_module_version(monkeypatch: pytest.MonkeyPatch) -> None:

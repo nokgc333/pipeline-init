@@ -15,4 +15,5 @@ def test_error_details() -> None:
     error: PipelineInitError = PipelineInitError("a.toml", "x.y", "bad")
     assert error.source == "a.toml"
     assert error.location == "x.y"
+    assert error.reason == "bad"
     assert str(error) == "a.toml: x.y: bad"
