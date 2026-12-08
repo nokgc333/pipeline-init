@@ -5,10 +5,12 @@ import sys
 import traceback
 from collections.abc import Callable, Sequence
 from enum import IntEnum
+from pathlib import Path
 from typing import get_args
 
 from pipeline_init import __version__
-from pipeline_init.errors import PipelineInitError
+from pipeline_init.errors import ConflictError, PipelineInitError
+from pipeline_init.init import DCC_NAMES, init_project
 from pipeline_init.output import (
     INTERNAL_ERROR_DETAILS,
     CommandResult,
@@ -41,6 +43,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="write human text or one json document to standard output",
     )
     parser.add_argument("--debug", action="store_true", help="show unexpected error tracebacks")
+    commands = parser.add_subparsers(dest="command")
+    init = commands.add_parser("init", help="create project configuration")
+    init.add_argument("path", nargs="?", default=".", type=Path, help="project directory")
+    init.add_argument("--name", required=True, help="project name")
+    init.add_argument("--ruleset", required=True, type=Path, help="ruleset file")
+    init.add_argument("--dcc", action="append", choices=DCC_NAMES, help="enable a DCC")
+    init.add_argument("--dry-run", action="store_true", help="show planned paths without writing")
     return parser
 
 
@@ -70,9 +79,10 @@ def run(
         _print_json(name, output_format, result.exit_code, result.data, None)
         return result.exit_code
     except PipelineInitError as error:
+        code = ExitCode.CONFLICT if isinstance(error, ConflictError) else ExitCode.INVALID_CONFIG
         print(f"error: {error}", file=sys.stderr)
-        _print_json(name, output_format, ExitCode.INVALID_CONFIG, None, error_details(error))
-        return ExitCode.INVALID_CONFIG
+        _print_json(name, output_format, code, None, error_details(error))
+        return code
     except Exception:
         # Catch unexpected errors at the CLI boundary to provide a stable exit code.
         if debug:
@@ -87,8 +97,17 @@ def run(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Parse arguments and report usage until commands are available."""
+    """Parse arguments and dispatch the selected command."""
     parser = build_parser()
-    parser.parse_args(argv)
-    parser.print_usage(sys.stderr)
-    return ExitCode.USAGE
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_usage(sys.stderr)
+        return ExitCode.USAGE
+    return run(
+        "init",
+        lambda: init_project(
+            args.path, args.name, args.ruleset, args.dcc or [], dry_run=args.dry_run
+        ),
+        debug=args.debug,
+        output_format=args.output_format,
+    )
