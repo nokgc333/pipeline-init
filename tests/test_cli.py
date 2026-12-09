@@ -270,3 +270,52 @@ def test_init_unknown_ruleset(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     captured = capsys.readouterr()
     parsed = json.loads(captured.out)
     assert parsed["error"]["location"] == "ruleset"
+
+
+@pytest.mark.parametrize(
+    "output_format", [pytest.param("human", id="human"), pytest.param("json", id="json")]
+)
+def test_init_add_missing(
+    tmp_path: Path, output_format: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target: Path = tmp_path / "project"
+    assert main(["init", str(target), "--name", "x", "--ruleset", "game-ue"]) == 0
+    capsys.readouterr()
+    argv: list[str] = ["init", str(target), "--add-missing"]
+    if output_format == "json":
+        argv = ["--format", "json", *argv]
+    assert main(argv) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    if output_format == "json":
+        parsed = json.loads(captured.out)
+        assert parsed["result"]["created"] == []
+    else:
+        assert captured.out == "nothing to add\n"
+
+
+@pytest.mark.parametrize(
+    "options, message",
+    [
+        pytest.param(
+            ["--add-missing", "--name", "x"],
+            "--name and --dcc cannot be used with --add-missing",
+            id="add-name",
+        ),
+        pytest.param(
+            ["--add-missing", "--dcc", "unreal"],
+            "--name and --dcc cannot be used with --add-missing",
+            id="add-dcc",
+        ),
+        pytest.param(
+            ["--name", "x"], "the following arguments are required: --ruleset", id="missing-ruleset"
+        ),
+    ],
+)
+def test_init_argument_combinations(
+    tmp_path: Path, options: list[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as error:
+        main(["init", str(tmp_path / "project"), *options])
+    assert error.value.code == 2
+    assert message in capsys.readouterr().err
