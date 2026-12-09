@@ -319,3 +319,21 @@ def test_init_argument_combinations(
         main(["init", str(tmp_path / "project"), *options])
     assert error.value.code == 2
     assert message in capsys.readouterr().err
+
+
+def test_init_escaping_folder(tmp_path: Path, ruleset_path: Path) -> None:
+    target: Path = tmp_path / "project"
+    outside: Path = tmp_path / "outside"
+    target.mkdir()
+    outside.mkdir()
+    try:
+        (target / "assets").symlink_to(outside, target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f"directory symlinks unavailable: {error}")
+    ruleset_path.write_text(
+        ruleset_path.read_text(encoding="utf-8") + '[layout]\nfolders = ["assets/characters"]\n',
+        encoding="utf-8",
+    )
+    assert main(["init", str(target), "--name", "x", "--ruleset", str(ruleset_path)]) == 4
+    assert list(outside.iterdir()) == []
+    assert not (target / "pipeline.toml").exists()

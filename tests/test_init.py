@@ -293,3 +293,98 @@ def test_add_missing_bundled_ruleset(tmp_path: Path) -> None:
     assert result.data == {"dry_run": False, "created": []}
     assert result.text == "nothing to add"
     assert (target / "pipeline.toml").read_bytes() == config
+
+
+def symlink_directory(link: Path, destination: Path) -> None:
+    try:
+        link.symlink_to(destination, target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f"directory symlinks unavailable: {error}")
+
+
+@pytest.mark.parametrize(
+    "add_missing", [pytest.param(False, id="init"), pytest.param(True, id="add-missing")]
+)
+@pytest.mark.parametrize(
+    "dry_run", [pytest.param(False, id="write"), pytest.param(True, id="dry-run")]
+)
+@pytest.mark.parametrize(
+    "dangling", [pytest.param(False, id="escaping-child"), pytest.param(True, id="dangling")]
+)
+def test_refuse_escaping_folders(
+    tmp_path: Path, layout_ruleset_path: Path, add_missing: bool, dry_run: bool, dangling: bool
+) -> None:
+    target: Path = tmp_path / "project"
+    outside: Path = tmp_path / "outside"
+    target.mkdir()
+    outside.mkdir()
+    location: str = "exports" if dangling else "assets/characters"
+    if dangling:
+        layout_ruleset_path.write_text(
+            layout_ruleset_path.read_text(encoding="utf-8").replace("assets/characters", location),
+            encoding="utf-8",
+        )
+    symlink_directory(
+        target / ("exports" if dangling else "assets"), outside / "missing" if dangling else outside
+    )
+    config: Path = target / "pipeline.toml"
+    original: str = render_config("sample-game", load_ruleset(layout_ruleset_path), [])
+    if add_missing:
+        config.write_text(original, encoding="utf-8")
+    with pytest.raises(ConflictError, match="resolves outside the project") as error:
+        if add_missing:
+            add_missing_folders(target, str(layout_ruleset_path), dry_run=dry_run)
+        else:
+            init_project(target, "sample-game", str(layout_ruleset_path), [], dry_run=dry_run)
+    assert error.value.location == location
+    assert list(outside.iterdir()) == []
+    assert not (target / "docs").exists()
+    if add_missing:
+        assert config.read_text(encoding="utf-8") == original
+    else:
+        assert not config.exists()
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        pytest.param("outside-docs", id="existing-outside-folder"),
+        pytest.param("inside", id="inside-folder"),
+        pytest.param("target", id="symlink-target"),
+    ],
+)
+def test_init_allowed_symlinks(tmp_path: Path, layout_ruleset_path: Path, state: str) -> None:
+    target: Path = tmp_path / "project"
+    outside: Path = tmp_path / "outside"
+    outside.mkdir()
+    if state == "target":
+        symlink_directory(target, outside)
+    else:
+        target.mkdir()
+        if state == "outside-docs":
+            symlink_directory(target / "docs", outside)
+        else:
+            (target / "real_exports").mkdir()
+            symlink_directory(target / "exports", target / "real_exports")
+            layout_ruleset_path.write_text(
+                layout_ruleset_path.read_text(encoding="utf-8").replace(
+                    "assets/characters", "exports"
+                ),
+                encoding="utf-8",
+            )
+    result: CommandResult = init_project(target, "sample-game", str(layout_ruleset_path), [])
+    assert result.exit_code == 0
+    assert (target / "pipeline.toml").is_file()
+    if state == "target":
+        assert (outside / "assets/characters").is_dir()
+        assert (outside / "docs").is_dir()
+        assert (outside / "pipeline.toml").is_file()
+    else:
+        folders: list[str] = (
+            ["assets", "assets/characters"] if state == "outside-docs" else ["docs"]
+        )
+        assert result.data == {
+            "dry_run": False,
+            "created": [str(target / folder) for folder in [*folders, "pipeline.toml"]],
+        }
+        assert list(outside.iterdir()) == []
