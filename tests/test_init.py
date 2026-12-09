@@ -135,3 +135,76 @@ def test_init_config_created_meanwhile(
     with pytest.raises(ConflictError):
         init_project(target, "sample-game", str(ruleset_path), [])
     assert config.read_text(encoding="utf-8") == "other"
+
+
+@pytest.fixture
+def layout_ruleset_path(ruleset_path: Path) -> Path:
+    ruleset_path.write_text(
+        ruleset_path.read_text(encoding="utf-8")
+        + '[layout]\nfolders = ["assets/characters", "docs"]\n',
+        encoding="utf-8",
+    )
+    return ruleset_path
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        pytest.param("new", id="new"),
+        pytest.param("existing", id="existing"),
+        pytest.param("dry", id="dry-run"),
+    ],
+)
+def test_init_layout(tmp_path: Path, layout_ruleset_path: Path, state: str) -> None:
+    target: Path = tmp_path / "project"
+    directories: list[Path] = [
+        target,
+        target / "assets",
+        target / "assets/characters",
+        target / "docs",
+    ]
+    if state == "existing":
+        (target / "docs").mkdir(parents=True)
+    expected: list[str] = [str(path) for path in directories if not path.exists()]
+    expected.append(str(target / "pipeline.toml"))
+    result: CommandResult = init_project(
+        target, "sample-game", str(layout_ruleset_path), [], dry_run=state == "dry"
+    )
+    assert result.data == {"dry_run": state == "dry", "created": expected}
+    if state == "dry":
+        assert all(not path.exists() for path in [*directories, target / "pipeline.toml"])
+    else:
+        assert all(path.is_dir() for path in directories)
+        assert (target / "pipeline.toml").is_file()
+
+
+def test_init_layout_file_conflict(tmp_path: Path, layout_ruleset_path: Path) -> None:
+    target: Path = tmp_path / "project"
+    target.mkdir()
+    (target / "docs").write_text("original", encoding="utf-8")
+    with pytest.raises(ConflictError) as error:
+        init_project(target, "sample-game", str(layout_ruleset_path), [])
+    assert error.value.location == "docs"
+    assert not (target / "assets").exists()
+    assert not (target / "pipeline.toml").exists()
+
+
+def test_init_layout_created_meanwhile(
+    tmp_path: Path, layout_ruleset_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target: Path = tmp_path / "project"
+    target.mkdir()
+    folder: Path = target / "assets"
+    mkdir = Path.mkdir
+
+    def mkdir_then_create_file(self: Path, *args: Any, **kwargs: Any) -> None:
+        if self == folder:
+            self.write_text("other", encoding="utf-8")
+        mkdir(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", mkdir_then_create_file)
+    with pytest.raises(ConflictError) as error:
+        init_project(target, "sample-game", str(layout_ruleset_path), [])
+    assert error.value.location == "assets"
+    assert folder.read_text(encoding="utf-8") == "other"
+    assert not (target / "pipeline.toml").exists()

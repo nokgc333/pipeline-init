@@ -17,7 +17,7 @@ from pipeline_init.config.rulesets import (
 def test_load_bundled_ruleset(name: str) -> None:
     ruleset: Ruleset = load_bundled_ruleset(name)
     assert ruleset.name == name
-    assert ruleset.version == "0.1.0"
+    assert ruleset.version == "0.2.0"
 
 
 def test_bundled_templates() -> None:
@@ -72,3 +72,26 @@ def test_resolve_ruleset(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert resolve_ruleset(str(path)).name == "custom"
+
+
+@pytest.mark.parametrize(
+    "name, folders",
+    [
+        pytest.param(
+            "game-ue",
+            (
+                "assets/characters",
+                "assets/props",
+                "assets/environments",
+                "source",
+                "exports",
+                "renders",
+                "docs",
+            ),
+            id="game-ue",
+        ),
+        pytest.param("generic", ("assets", "exports", "docs"), id="generic"),
+    ],
+)
+def test_bundled_folders(name: str, folders: tuple[str, ...]) -> None:
+    assert load_bundled_ruleset(name).folders == folders

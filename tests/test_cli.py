@@ -227,6 +227,7 @@ def test_init_bundled_ruleset(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     target: Path = tmp_path / "project"
     dccs: list[str] = ["--dcc", "houdini", "--dcc", "unreal", "--dcc", "blender"]
     argv: list[str] = ["init", str(target), "--name", "x", "--ruleset", "game-ue", *dccs]
+    argv = ["--format", "json", *argv]
     started: float = time.perf_counter()
     code: int = main(argv)
     elapsed: float = time.perf_counter() - started
@@ -234,7 +235,24 @@ def test_init_bundled_ruleset(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     assert elapsed < 1
     config: str = (target / "pipeline.toml").read_text(encoding="utf-8")
     assert 'ruleset = "game-ue"' in config
-    assert 'ruleset_version = "0.1.0"' in config
+    captured = capsys.readouterr()
+    parsed = json.loads(captured.out)
+    folders: tuple[str, ...] = (
+        "assets",
+        "assets/characters",
+        "assets/props",
+        "assets/environments",
+        "source",
+        "exports",
+        "renders",
+        "docs",
+    )
+    assert parsed["result"]["created"] == [
+        str(target),
+        *(str(target / folder) for folder in folders),
+        str(target / "pipeline.toml"),
+    ]
+    assert 'ruleset_version = "0.2.0"' in config
 
 
 def test_init_unknown_ruleset(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -29,6 +29,57 @@ file = "{asset}_{task}_v{version}.{ext}"
 """
 
 INVALID_CASES: list[object] = [
+    pytest.param(
+        VALID.replace("[ruleset]", "layout = 1\n[ruleset]"),
+        "layout",
+        "table",
+        id="layout-table",
+    ),
+    pytest.param(VALID + "[layout]\nother = []\n", "layout.other", "unknown key", id="layout-key"),
+    pytest.param(VALID + "[layout]\n", "layout.folders", "array of strings", id="folders-missing"),
+    pytest.param(
+        VALID + '[layout]\nfolders = "assets"\n',
+        "layout.folders",
+        "array of strings",
+        id="folders-type",
+    ),
+    pytest.param(
+        VALID + '[layout]\nfolders = ["assets", 1]\n',
+        "layout.folders",
+        "array of strings",
+        id="folders-number",
+    ),
+    *[
+        pytest.param(
+            VALID + f"[layout]\nfolders = ['{entry}']\n",
+            "layout.folders",
+            "invalid folder",
+            id=case,
+        )
+        for entry, case in [
+            ("", "folder-empty"),
+            ("/abs", "folder-absolute"),
+            ("a//b", "folder-empty-part"),
+            ("..", "folder-parent"),
+            (".", "folder-dot"),
+            ("a/../b", "folder-traversal"),
+            ("a\\b", "folder-backslash"),
+            ("C:x", "folder-drive"),
+            ("assets/キャラ", "folder-unicode"),
+        ]
+    ],
+    pytest.param(
+        VALID + '[layout]\nfolders = ["assets", "assets"]\n',
+        "layout.folders",
+        "duplicate folder",
+        id="folders-duplicate",
+    ),
+    pytest.param(
+        VALID + '[layout]\nfolders = ["Assets", "assets"]\n',
+        "layout.folders",
+        "differ only in case",
+        id="folders-case",
+    ),
     pytest.param("[ruleset\n", "syntax", "line 1, column", id="syntax"),
     pytest.param("", "ruleset", "table", id="ruleset"),
     pytest.param(VALID.replace("name =", "other ="), "ruleset.name", "string", id="name"),
@@ -123,3 +174,11 @@ def test_invalid_ruleset(toml_text: str, location: str, reason_keyword: str) -> 
     assert str(error.value).startswith("<string>: ")
     if location.endswith(".kind"):
         assert "kind" in str(error.value)
+
+
+def test_ruleset_folders() -> None:
+    ruleset: Ruleset = parse_ruleset(
+        VALID + '[layout]\nfolders = ["docs", "assets/characters", "assets/props"]\n'
+    )
+    assert ruleset.folders == ("docs", "assets/characters", "assets/props")
+    assert parse_ruleset(VALID).folders == ()
