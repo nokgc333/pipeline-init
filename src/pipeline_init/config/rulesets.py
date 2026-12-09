@@ -3,12 +3,15 @@
 import re
 import tomllib
 from dataclasses import dataclass
+from importlib.resources import files
 from pathlib import Path
 
 from pipeline_init.config.names import NameRule, NameRuleError
 from pipeline_init.config.templates import TemplateError, parse_template
 from pipeline_init.config.tokens import Token, TokenKind
 from pipeline_init.errors import PipelineInitError
+
+BUNDLED_RULESETS: tuple[str, ...] = ("game-ue", "generic")
 
 
 class RulesetError(PipelineInitError):
@@ -92,3 +95,27 @@ def parse_ruleset(text: str, source: str = "<string>") -> Ruleset:
 
 def load_ruleset(path: Path) -> Ruleset:
     return parse_ruleset(path.read_text(encoding="utf-8"), str(path))
+
+
+def load_bundled_ruleset(name: str) -> Ruleset:
+    """Load a ruleset bundled with the package."""
+    if name not in BUNDLED_RULESETS:
+        available = ", ".join(BUNDLED_RULESETS)
+        raise RulesetError(name, "ruleset", f"unknown bundled ruleset; available: {available}")
+    text = (files("pipeline_init") / "rulesets" / f"{name}.toml").read_text(encoding="utf-8")
+    return parse_ruleset(text, f"bundled:{name}")
+
+
+def is_ruleset_path(value: str) -> bool:
+    """Identify file paths rather than bundled names."""
+    return value.endswith(".toml") or "/" in value or "\\" in value
+
+
+def resolve_ruleset(value: str) -> Ruleset:
+    """Load a ruleset by bundled name or file path."""
+    if is_ruleset_path(value):
+        try:
+            return load_ruleset(Path(value))
+        except OSError as error:
+            raise RulesetError(value, "file", error.strerror or str(error)) from error
+    return load_bundled_ruleset(value)

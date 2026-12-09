@@ -1,6 +1,7 @@
 import json
 import runpy
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -220,3 +221,34 @@ def test_init_invalid_arguments(tmp_path: Path, ruleset_path: Path, options: lis
     with pytest.raises(SystemExit) as error:
         main(argv)
     assert error.value.code == 2
+
+
+def test_init_bundled_ruleset(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    target: Path = tmp_path / "project"
+    dccs: list[str] = ["--dcc", "houdini", "--dcc", "unreal", "--dcc", "blender"]
+    argv: list[str] = ["init", str(target), "--name", "x", "--ruleset", "game-ue", *dccs]
+    started: float = time.perf_counter()
+    code: int = main(argv)
+    elapsed: float = time.perf_counter() - started
+    assert code == 0
+    assert elapsed < 1
+    config: str = (target / "pipeline.toml").read_text(encoding="utf-8")
+    assert 'ruleset = "game-ue"' in config
+    assert 'ruleset_version = "0.1.0"' in config
+
+
+def test_init_unknown_ruleset(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    argv: list[str] = [
+        "--format",
+        "json",
+        "init",
+        str(tmp_path / "project"),
+        "--name",
+        "x",
+        "--ruleset",
+        "game",
+    ]
+    assert main(argv) == 3
+    captured = capsys.readouterr()
+    parsed = json.loads(captured.out)
+    assert parsed["error"]["location"] == "ruleset"

@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from pipeline_init.config.project import CONFIG_FILENAME, SCHEMA_VERSION, parse_config
-from pipeline_init.config.rulesets import Ruleset, RulesetError, load_ruleset
+from pipeline_init.config.rulesets import Ruleset, resolve_ruleset
 from pipeline_init.errors import ConflictError
 from pipeline_init.output import CommandResult
 
@@ -30,17 +30,13 @@ def render_config(name: str, ruleset: Ruleset, dccs: Sequence[str]) -> str:
 def init_project(
     target: Path,
     name: str,
-    ruleset_path: Path,
+    ruleset: str,
     dccs: Sequence[str],
     *,
     dry_run: bool = False,
 ) -> CommandResult:
     """Validate and plan project configuration, then create it unless dry running."""
-    try:
-        ruleset = load_ruleset(ruleset_path)
-    except OSError as error:
-        raise RulesetError(str(ruleset_path), "file", error.strerror or str(error)) from error
-    text = render_config(name, ruleset, dccs)
+    text = render_config(name, resolve_ruleset(ruleset), dccs)
     parse_config(text, "--name")
     config = target / CONFIG_FILENAME
     if target.exists() and not target.is_dir():

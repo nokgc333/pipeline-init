@@ -7,12 +7,6 @@ from pipeline_init.config.project import parse_config
 
 
 def test_init_json_process(tmp_path: Path) -> None:
-    ruleset: Path = tmp_path / "ruleset.toml"
-    ruleset.write_text(
-        '[ruleset]\nname = "game-ue"\nversion = "1.0.0"\n'
-        '[tokens.asset]\nkind = "name"\n[templates]\nfile = "{asset}"\n',
-        encoding="utf-8",
-    )
     target: Path = tmp_path / "project"
     argv: list[str] = [
         sys.executable,
@@ -25,7 +19,7 @@ def test_init_json_process(tmp_path: Path) -> None:
         "--name",
         "木のゲーム",
         "--ruleset",
-        str(ruleset),
+        "game-ue",
     ]
     result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False)
     assert result.returncode == 0
