@@ -10,6 +10,19 @@ from pipeline_init.errors import ConflictError
 from pipeline_init.output import CommandResult
 
 DCC_NAMES: tuple[str, ...] = ("houdini", "unreal", "blender")
+_FOLDER_CONFLICT = "exists and is not a directory; nothing was written"
+
+
+def _plan_folders(target: Path, folders: tuple[str, ...]) -> list[Path]:
+    planned: dict[Path, None] = {}
+    for folder in map(Path, folders):
+        for relative in (*reversed(folder.parents[:-1]), folder):
+            path = target / relative
+            if path.exists() and not path.is_dir():
+                raise ConflictError(str(path), relative.as_posix(), _FOLDER_CONFLICT)
+            if not path.is_dir():
+                planned[path] = None
+    return list(planned)
 
 
 def render_config(name: str, ruleset: Ruleset, dccs: Sequence[str]) -> str:
@@ -36,7 +49,8 @@ def init_project(
     dry_run: bool = False,
 ) -> CommandResult:
     """Validate and plan project configuration, then create it unless dry running."""
-    text = render_config(name, resolve_ruleset(ruleset), dccs)
+    resolved = resolve_ruleset(ruleset)
+    text = render_config(name, resolved, dccs)
     parse_config(text, "--name")
     config = target / CONFIG_FILENAME
     if target.exists() and not target.is_dir():
@@ -44,10 +58,19 @@ def init_project(
     conflict = ConflictError(str(config), CONFIG_FILENAME, "already exists; nothing was written")
     if config.exists() or config.is_symlink():
         raise conflict
+    folders = _plan_folders(target, resolved.folders)
     created = [] if target.exists() else [str(target)]
+    created.extend(map(str, folders))
     created.append(str(config))
     if not dry_run:
         target.mkdir(parents=True, exist_ok=True)
+        for folder in folders:
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+            except FileExistsError as error:
+                raise ConflictError(
+                    str(folder), folder.relative_to(target).as_posix(), _FOLDER_CONFLICT
+                ) from error
         try:
             with config.open("x", encoding="utf-8", newline="\n") as stream:
                 stream.write(text)

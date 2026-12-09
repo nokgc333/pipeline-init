@@ -12,6 +12,7 @@ from pipeline_init.config.tokens import Token, TokenKind
 from pipeline_init.errors import PipelineInitError
 
 BUNDLED_RULESETS: tuple[str, ...] = ("game-ue", "generic")
+_FOLDER_PATTERN = re.compile(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
 
 
 class RulesetError(PipelineInitError):
@@ -24,6 +25,31 @@ class Ruleset:
     version: str
     tokens: tuple[Token, ...]
     templates: dict[str, NameRule]
+    folders: tuple[str, ...] = ()
+
+
+def _read_layout(data: object, source: str) -> tuple[str, ...]:
+    if not isinstance(data, dict):
+        raise RulesetError(source, "layout", "expected table")
+    for key in data:
+        if key != "folders":
+            raise RulesetError(source, f"layout.{key}", "unknown key")
+    folders = data.get("folders")
+    if not isinstance(folders, list) or not all(isinstance(item, str) for item in folders):
+        raise RulesetError(source, "layout.folders", "expected array of strings")
+    seen: dict[str, str] = {}
+    for folder in folders:
+        if _FOLDER_PATTERN.fullmatch(folder) is None:
+            raise RulesetError(source, "layout.folders", f"invalid folder: {folder!r}")
+        previous = seen.get(folder.casefold())
+        if previous == folder:
+            raise RulesetError(source, "layout.folders", f"duplicate folder: {folder!r}")
+        if previous is not None:
+            raise RulesetError(
+                source, "layout.folders", f"folders differ only in case: {previous!r}, {folder!r}"
+            )
+        seen[folder.casefold()] = folder
+    return tuple(folders)
 
 
 def _read_ruleset(data: object, source: str) -> tuple[str, str]:
@@ -90,7 +116,10 @@ def parse_ruleset(text: str, source: str = "<string>") -> Ruleset:
     if not isinstance(token_data, dict):
         raise RulesetError(source, "tokens", "expected table")
     tokens = tuple(_build_token(key, value, source) for key, value in token_data.items())
-    return Ruleset(name, version, tokens, _build_templates(data.get("templates"), tokens, source))
+    templates = _build_templates(data.get("templates"), tokens, source)
+    return Ruleset(
+        name, version, tokens, templates, _read_layout(data.get("layout", {"folders": []}), source)
+    )
 
 
 def load_ruleset(path: Path) -> Ruleset:
