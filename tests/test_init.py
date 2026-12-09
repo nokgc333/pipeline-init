@@ -6,7 +6,7 @@ import pytest
 from pipeline_init.config.project import ConfigError, parse_config
 from pipeline_init.config.rulesets import Ruleset, RulesetError, load_ruleset
 from pipeline_init.errors import ConflictError, PipelineInitError
-from pipeline_init.init import init_project, render_config
+from pipeline_init.init import add_missing_folders, init_project, render_config
 from pipeline_init.output import CommandResult
 
 
@@ -208,3 +208,88 @@ def test_init_layout_created_meanwhile(
     assert error.value.location == "assets"
     assert folder.read_text(encoding="utf-8") == "other"
     assert not (target / "pipeline.toml").exists()
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        pytest.param("new", id="new"),
+        pytest.param("dry", id="dry-run"),
+        pytest.param("existing", id="existing-folder"),
+    ],
+)
+def test_add_missing_folders(tmp_path: Path, ruleset_path: Path, state: str) -> None:
+    target: Path = tmp_path / "project"
+    init_project(target, "sample-game", str(ruleset_path), [])
+    config: bytes = (target / "pipeline.toml").read_bytes()
+    ruleset_path.write_text(
+        ruleset_path.read_text(encoding="utf-8").replace('version = "1.0.0"', 'version = "2.0.0"')
+        + '[layout]\nfolders = ["assets/characters", "docs"]\n',
+        encoding="utf-8",
+    )
+    folders: list[Path] = [target / "assets", target / "assets/characters", target / "docs"]
+    if state == "existing":
+        (target / "docs").mkdir()
+    missing: list[Path] = [path for path in folders if not path.exists()]
+    result: CommandResult = add_missing_folders(target, str(ruleset_path), dry_run=state == "dry")
+    assert result.exit_code == 0
+    assert result.data == {"dry_run": state == "dry", "created": list(map(str, missing))}
+    action: str = "would create" if state == "dry" else "created"
+    assert result.text.splitlines() == [f"{action} {path}" for path in missing]
+    assert all(path.is_dir() == (state != "dry") for path in missing)
+    assert (target / "pipeline.toml").read_bytes() == config
+    if state != "dry":
+        result = add_missing_folders(target, str(ruleset_path))
+        assert result.exit_code == 0
+        assert result.data == {"dry_run": False, "created": []}
+        assert result.text == "nothing to add"
+        assert (target / "pipeline.toml").read_bytes() == config
+
+
+@pytest.mark.parametrize(
+    "state, error_type, location",
+    [
+        pytest.param("conflict", ConflictError, "docs", id="file-conflict"),
+        pytest.param("missing", ConfigError, "pipeline.toml", id="missing-config"),
+        pytest.param("mismatch", RulesetError, "ruleset", id="name-mismatch"),
+    ],
+)
+def test_add_missing_errors(
+    tmp_path: Path,
+    ruleset_path: Path,
+    state: str,
+    error_type: type[PipelineInitError],
+    location: str,
+) -> None:
+    target: Path = tmp_path / "project"
+    target.mkdir()
+    if state != "missing":
+        init_project(target, "sample-game", str(ruleset_path), [])
+    ruleset_path.write_text(
+        ruleset_path.read_text(encoding="utf-8")
+        + '[layout]\nfolders = ["assets/characters", "docs"]\n',
+        encoding="utf-8",
+    )
+    if state == "conflict":
+        (target / "docs").write_text("original", encoding="utf-8")
+    if state == "mismatch":
+        ruleset_path.write_text(
+            ruleset_path.read_text(encoding="utf-8").replace('"game-ue"', '"other"'),
+            encoding="utf-8",
+        )
+    before: dict[Path, bytes] = {path: path.read_bytes() for path in target.iterdir()}
+    with pytest.raises(error_type) as error:
+        add_missing_folders(target, str(ruleset_path))
+    assert error.value.location == location
+    assert {path: path.read_bytes() for path in target.iterdir()} == before
+
+
+def test_add_missing_bundled_ruleset(tmp_path: Path) -> None:
+    target: Path = tmp_path / "project"
+    init_project(target, "sample-game", "game-ue", [])
+    config: bytes = (target / "pipeline.toml").read_bytes()
+    result: CommandResult = add_missing_folders(target, None)
+    assert result.exit_code == 0
+    assert result.data == {"dry_run": False, "created": []}
+    assert result.text == "nothing to add"
+    assert (target / "pipeline.toml").read_bytes() == config

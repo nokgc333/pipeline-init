@@ -10,7 +10,7 @@ from typing import get_args
 
 from pipeline_init import __version__
 from pipeline_init.errors import ConflictError, PipelineInitError
-from pipeline_init.init import DCC_NAMES, init_project
+from pipeline_init.init import DCC_NAMES, add_missing_folders, init_project
 from pipeline_init.output import (
     INTERNAL_ERROR_DETAILS,
     CommandResult,
@@ -46,9 +46,12 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command")
     init = commands.add_parser("init", help="create project configuration")
     init.add_argument("path", nargs="?", default=".", type=Path, help="project directory")
-    init.add_argument("--name", required=True, help="project name")
+    init.add_argument("--name", help="project name")
+    init.add_argument("--ruleset", help="bundled ruleset name (game-ue, generic) or a .toml file")
     init.add_argument(
-        "--ruleset", required=True, help="bundled ruleset name (game-ue, generic) or a .toml file"
+        "--add-missing",
+        action="store_true",
+        help="add missing ruleset folders to an existing project",
     )
     init.add_argument("--dcc", action="append", choices=DCC_NAMES, help="enable a DCC")
     init.add_argument("--dry-run", action="store_true", help="show planned paths without writing")
@@ -105,10 +108,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command is None:
         parser.print_usage(sys.stderr)
         return ExitCode.USAGE
+    if args.add_missing:
+        if args.name is not None or args.dcc is not None:
+            parser.error("--name and --dcc cannot be used with --add-missing")
+    else:
+        missing = [f"--{key}" for key in ("name", "ruleset") if getattr(args, key) is None]
+        if missing:
+            parser.error(f"the following arguments are required: {', '.join(missing)}")
     return run(
         args.command,
-        lambda: init_project(
-            args.path, args.name, args.ruleset, args.dcc or [], dry_run=args.dry_run
+        lambda: (
+            add_missing_folders(args.path, args.ruleset, dry_run=args.dry_run)
+            if args.add_missing
+            else init_project(
+                args.path, args.name, args.ruleset, args.dcc or [], dry_run=args.dry_run
+            )
         ),
         debug=args.debug,
         output_format=args.output_format,

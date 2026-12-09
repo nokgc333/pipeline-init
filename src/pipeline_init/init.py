@@ -4,8 +4,14 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from pipeline_init.config.project import CONFIG_FILENAME, SCHEMA_VERSION, parse_config
-from pipeline_init.config.rulesets import Ruleset, resolve_ruleset
+from pipeline_init.config.project import (
+    CONFIG_FILENAME,
+    SCHEMA_VERSION,
+    ConfigError,
+    load_config,
+    parse_config,
+)
+from pipeline_init.config.rulesets import Ruleset, RulesetError, resolve_ruleset
 from pipeline_init.errors import ConflictError
 from pipeline_init.output import CommandResult
 
@@ -40,6 +46,44 @@ def render_config(name: str, ruleset: Ruleset, dccs: Sequence[str]) -> str:
     return text + "".join(f"\n[dcc.{dcc}]\nenabled = true\n" for dcc in dict.fromkeys(dccs))
 
 
+def _create_folders(target: Path, folders: list[Path]) -> None:
+    for folder in folders:
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except FileExistsError as error:
+            raise ConflictError(
+                str(folder), folder.relative_to(target).as_posix(), _FOLDER_CONFLICT
+            ) from error
+
+
+def add_missing_folders(
+    target: Path, ruleset: str | None, *, dry_run: bool = False
+) -> CommandResult:
+    """Create the ruleset folders an existing project lacks, leaving pipeline.toml untouched."""
+    config = target / CONFIG_FILENAME
+    if not config.is_file():
+        raise ConfigError(str(config), CONFIG_FILENAME, "not found; run init without --add-missing")
+    project = load_config(config)
+    ruleset_value = ruleset if ruleset is not None else project.ruleset
+    resolved = resolve_ruleset(ruleset_value)
+    if resolved.name != project.ruleset:
+        raise RulesetError(
+            ruleset_value,
+            "ruleset",
+            f"{resolved.name!r} does not match {project.ruleset!r} in pipeline.toml",
+        )
+    folders = _plan_folders(target, resolved.folders)
+    if not dry_run:
+        _create_folders(target, folders)
+    created = list(map(str, folders))
+    action = "would create" if dry_run else "created"
+    return CommandResult(
+        0,
+        "\n".join(f"{action} {path}" for path in created) or "nothing to add",
+        {"dry_run": dry_run, "created": created},
+    )
+
+
 def init_project(
     target: Path,
     name: str,
@@ -64,13 +108,7 @@ def init_project(
     created.append(str(config))
     if not dry_run:
         target.mkdir(parents=True, exist_ok=True)
-        for folder in folders:
-            try:
-                folder.mkdir(parents=True, exist_ok=True)
-            except FileExistsError as error:
-                raise ConflictError(
-                    str(folder), folder.relative_to(target).as_posix(), _FOLDER_CONFLICT
-                ) from error
+        _create_folders(target, folders)
         try:
             with config.open("x", encoding="utf-8", newline="\n") as stream:
                 stream.write(text)
