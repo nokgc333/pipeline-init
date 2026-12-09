@@ -9,3 +9,7 @@ class PipelineInitError(ValueError):
         self.location = location
         self.reason = reason
         super().__init__(f"{source}: {location}: {reason}")
+
+
+class ConflictError(PipelineInitError):
+    """Refused because the operation would overwrite something."""

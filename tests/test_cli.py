@@ -2,6 +2,7 @@ import json
 import runpy
 import sys
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -166,3 +167,56 @@ def test_module_version(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(SystemExit) as error:
         runpy.run_module("pipeline_init", run_name="__main__")
     assert error.value.code == 0
+
+
+@pytest.fixture
+def ruleset_path(tmp_path: Path) -> Path:
+    path: Path = tmp_path / "ruleset.toml"
+    path.write_text(
+        '[ruleset]\nname = "game-ue"\nversion = "1.0.0"\n'
+        '[tokens.asset]\nkind = "name"\n[templates]\nfile = "{asset}"\n',
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.parametrize("output_format", ["human", "json"])
+def test_init(
+    tmp_path: Path, ruleset_path: Path, output_format: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target: Path = tmp_path / "project"
+    argv: list[str] = ["init", str(target), "--name", "x", "--ruleset", str(ruleset_path)]
+    argv.extend(["--dcc", "unreal"])
+    if output_format == "json":
+        argv = ["--format", "json", *argv]
+    assert main(argv) == 0
+    captured = capsys.readouterr()
+    created: list[str] = [str(target), str(target / "pipeline.toml")]
+    assert (target / "pipeline.toml").is_file()
+    assert captured.err == ""
+    if output_format == "json":
+        parsed = json.loads(captured.out)
+        assert parsed["command"] == "init"
+        assert parsed["exit_code"] == 0
+        assert parsed["result"]["created"] == created
+    else:
+        assert captured.out.splitlines() == [f"created {path}" for path in created]
+    assert main(argv) == ExitCode.CONFLICT
+    captured = capsys.readouterr()
+    assert captured.err.startswith("error: ")
+    if output_format == "json":
+        parsed = json.loads(captured.out)
+        assert parsed["exit_code"] == 4
+        assert parsed["error"]["location"] == "pipeline.toml"
+    else:
+        assert captured.out == ""
+
+
+@pytest.mark.parametrize("options", [[], ["--name", "x", "--dcc", "maya"]])
+def test_init_invalid_arguments(tmp_path: Path, ruleset_path: Path, options: list[str]) -> None:
+    argv: list[str] = ["init", str(tmp_path / "project")]
+    if options:
+        argv.extend(["--ruleset", str(ruleset_path), *options])
+    with pytest.raises(SystemExit) as error:
+        main(argv)
+    assert error.value.code == 2
