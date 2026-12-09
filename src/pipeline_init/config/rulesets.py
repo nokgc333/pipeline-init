@@ -117,9 +117,9 @@ def parse_ruleset(text: str, source: str = "<string>") -> Ruleset:
         raise RulesetError(source, "tokens", "expected table")
     tokens = tuple(_build_token(key, value, source) for key, value in token_data.items())
     templates = _build_templates(data.get("templates"), tokens, source)
-    return Ruleset(
-        name, version, tokens, templates, _read_layout(data.get("layout", {"folders": []}), source)
-    )
+    # [layout] is optional, so rulesets written before folders existed still load.
+    folders = _read_layout(data["layout"], source) if "layout" in data else ()
+    return Ruleset(name, version, tokens, templates, folders)
 
 
 def load_ruleset(path: Path) -> Ruleset:
