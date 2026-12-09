@@ -1,0 +1,17 @@
+# General naming rules for versioned asset files.
+[ruleset]
+name = "generic"
+version = "0.1.0"
+
+[tokens.asset]
+kind = "name"
+
+[tokens.version]
+kind = "version"
+width = 3
+
+[tokens.ext]
+kind = "name"
+
+[templates]
+file = "{asset}_v{version}.{ext}"

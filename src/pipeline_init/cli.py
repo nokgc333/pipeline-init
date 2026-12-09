@@ -47,7 +47,9 @@ def build_parser() -> argparse.ArgumentParser:
     init = commands.add_parser("init", help="create project configuration")
     init.add_argument("path", nargs="?", default=".", type=Path, help="project directory")
     init.add_argument("--name", required=True, help="project name")
-    init.add_argument("--ruleset", required=True, type=Path, help="ruleset file")
+    init.add_argument(
+        "--ruleset", required=True, help="bundled ruleset name (game-ue, generic) or a .toml file"
+    )
     init.add_argument("--dcc", action="append", choices=DCC_NAMES, help="enable a DCC")
     init.add_argument("--dry-run", action="store_true", help="show planned paths without writing")
     return parser

@@ -1,0 +1,22 @@
+# Naming rules for game assets used with Unreal Engine.
+[ruleset]
+name = "game-ue"
+version = "0.1.0"
+
+[tokens.asset]
+kind = "name"
+
+[tokens.task]
+kind = "enum"
+values = ["model", "rig", "anim", "lookdev", "fx", "layout"]
+
+[tokens.version]
+kind = "version"
+width = 3
+
+[tokens.ext]
+kind = "enum"
+values = ["blend", "hip", "fbx", "usd", "abc", "png"]
+
+[templates]
+file = "{asset}_{task}_v{version}.{ext}"
