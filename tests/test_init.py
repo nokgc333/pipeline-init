@@ -3,11 +3,10 @@ from typing import Any
 
 import pytest
 
-from pipeline_init import init as init_module
 from pipeline_init.config.project import ConfigError, parse_config
 from pipeline_init.config.rulesets import Ruleset, RulesetError, load_ruleset
 from pipeline_init.errors import ConflictError, PipelineInitError
-from pipeline_init.init import init_project, render_config
+from pipeline_init.init import add_missing_folders, init_project, render_config
 from pipeline_init.output import CommandResult
 
 
@@ -232,9 +231,7 @@ def test_add_missing_folders(tmp_path: Path, ruleset_path: Path, state: str) -> 
     if state == "existing":
         (target / "docs").mkdir()
     missing: list[Path] = [path for path in folders if not path.exists()]
-    result: CommandResult = init_module.add_missing_folders(
-        target, str(ruleset_path), dry_run=state == "dry"
-    )
+    result: CommandResult = add_missing_folders(target, str(ruleset_path), dry_run=state == "dry")
     assert result.exit_code == 0
     assert result.data == {"dry_run": state == "dry", "created": list(map(str, missing))}
     action: str = "would create" if state == "dry" else "created"
@@ -242,7 +239,7 @@ def test_add_missing_folders(tmp_path: Path, ruleset_path: Path, state: str) -> 
     assert all(path.is_dir() == (state != "dry") for path in missing)
     assert (target / "pipeline.toml").read_bytes() == config
     if state != "dry":
-        result = init_module.add_missing_folders(target, str(ruleset_path))
+        result = add_missing_folders(target, str(ruleset_path))
         assert result.exit_code == 0
         assert result.data == {"dry_run": False, "created": []}
         assert result.text == "nothing to add"
@@ -282,7 +279,7 @@ def test_add_missing_errors(
         )
     before: dict[Path, bytes] = {path: path.read_bytes() for path in target.iterdir()}
     with pytest.raises(error_type) as error:
-        init_module.add_missing_folders(target, str(ruleset_path))
+        add_missing_folders(target, str(ruleset_path))
     assert error.value.location == location
     assert {path: path.read_bytes() for path in target.iterdir()} == before
 
@@ -291,7 +288,7 @@ def test_add_missing_bundled_ruleset(tmp_path: Path) -> None:
     target: Path = tmp_path / "project"
     init_project(target, "sample-game", "game-ue", [])
     config: bytes = (target / "pipeline.toml").read_bytes()
-    result: CommandResult = init_module.add_missing_folders(target, None)
+    result: CommandResult = add_missing_folders(target, None)
     assert result.exit_code == 0
     assert result.data == {"dry_run": False, "created": []}
     assert result.text == "nothing to add"

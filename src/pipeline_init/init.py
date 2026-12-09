@@ -59,6 +59,7 @@ def _create_folders(target: Path, folders: list[Path]) -> None:
 def add_missing_folders(
     target: Path, ruleset: str | None, *, dry_run: bool = False
 ) -> CommandResult:
+    """Create the ruleset folders an existing project lacks, leaving pipeline.toml untouched."""
     config = target / CONFIG_FILENAME
     if not config.is_file():
         raise ConfigError(str(config), CONFIG_FILENAME, "not found; run init without --add-missing")
