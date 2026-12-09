@@ -26,7 +26,9 @@ def test_init_json_process(tmp_path: Path) -> None:
     parsed = json.loads(result.stdout)
     assert parsed["command"] == "init"
     assert parsed["exit_code"] == 0
-    assert parsed["result"]["created"] == [str(target), str(target / "pipeline.toml")]
+    created: list[str] = parsed["result"]["created"]
+    assert [created[0], created[-1]] == [str(target), str(target / "pipeline.toml")]
+    assert str(target / "assets" / "characters") in created
     assert result.stderr == ""
     config: Path = target / "pipeline.toml"
     assert config.is_file()
