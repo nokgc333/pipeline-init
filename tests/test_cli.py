@@ -225,9 +225,8 @@ def test_init_invalid_arguments(tmp_path: Path, ruleset_path: Path, options: lis
 
 def test_init_bundled_ruleset(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     target: Path = tmp_path / "project"
-    argv: list[str] = ["init", str(target), "--name", "x", "--ruleset", "game-ue"]
-    argv = ["--format", "json", *argv]
-    argv.extend(["--dcc", "houdini", "--dcc", "unreal", "--dcc", "blender"])
+    dccs: list[str] = ["--dcc", "houdini", "--dcc", "unreal", "--dcc", "blender"]
+    argv: list[str] = ["init", str(target), "--name", "x", "--ruleset", "game-ue", *dccs]
     started: float = time.perf_counter()
     code: int = main(argv)
     elapsed: float = time.perf_counter() - started
