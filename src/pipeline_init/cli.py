@@ -9,8 +9,9 @@ from pathlib import Path
 from typing import get_args
 
 from pipeline_init import __version__
+from pipeline_init.config.project import DCC_NAMES
 from pipeline_init.errors import ConflictError, PipelineInitError
-from pipeline_init.init import DCC_NAMES, add_missing_folders, init_project
+from pipeline_init.init import add_missing_folders, init_project
 from pipeline_init.output import (
     INTERNAL_ERROR_DETAILS,
     CommandResult,

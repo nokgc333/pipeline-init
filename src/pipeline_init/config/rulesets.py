@@ -148,3 +148,16 @@ def resolve_ruleset(value: str) -> Ruleset:
         except OSError as error:
             raise RulesetError(value, "file", error.strerror or str(error)) from error
     return load_bundled_ruleset(value)
+
+
+def resolve_project_ruleset(value: str | None, recorded: str) -> Ruleset:
+    """Resolve a project's ruleset and check its name against the configuration."""
+    ruleset_value = value if value is not None else recorded
+    resolved = resolve_ruleset(ruleset_value)
+    if resolved.name != recorded:
+        raise RulesetError(
+            ruleset_value,
+            "ruleset",
+            f"{resolved.name!r} does not match {recorded!r} in pipeline.toml",
+        )
+    return resolved
