@@ -321,6 +321,22 @@ def test_init_argument_combinations(
     assert message in capsys.readouterr().err
 
 
+def test_init_add_missing_custom_ruleset_without_file(
+    tmp_path: Path, ruleset_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target: Path = tmp_path / "project"
+    ruleset_path.write_text(
+        ruleset_path.read_text(encoding="utf-8").replace('"game-ue"', '"custom"'),
+        encoding="utf-8",
+    )
+    assert main(["init", str(target), "--name", "x", "--ruleset", str(ruleset_path)]) == 0
+    capsys.readouterr()
+    assert main(["init", str(target), "--add-missing"]) == 3
+    stderr: str = capsys.readouterr().err
+    assert "project.ruleset" in stderr
+    assert "--ruleset" in stderr
+
+
 def test_init_escaping_folder(tmp_path: Path, ruleset_path: Path) -> None:
     target: Path = tmp_path / "project"
     outside: Path = tmp_path / "outside"

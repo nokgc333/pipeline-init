@@ -57,4 +57,4 @@ def load(start: str | os.PathLike[str] = ".", ruleset: str | None = None) -> Pro
     """Find a project from the starting path and load its configuration and ruleset."""
     path = find_config(Path(start))
     config = load_config(path)
-    return Project(path.parent, config, resolve_project_ruleset(ruleset, config.ruleset))
+    return Project(path.parent, config, resolve_project_ruleset(ruleset, config.ruleset, str(path)))

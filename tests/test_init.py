@@ -284,6 +284,22 @@ def test_add_missing_errors(
     assert {path: path.read_bytes() for path in target.iterdir()} == before
 
 
+def test_add_missing_custom_ruleset_without_file(tmp_path: Path, ruleset_path: Path) -> None:
+    target: Path = tmp_path / "project"
+    ruleset_path.write_text(
+        ruleset_path.read_text(encoding="utf-8").replace('"game-ue"', '"custom"'),
+        encoding="utf-8",
+    )
+    init_project(target, "custom-project", str(ruleset_path), [])
+    with pytest.raises(RulesetError) as error:
+        add_missing_folders(target, None)
+    assert error.value.source == str(target / "pipeline.toml")
+    assert error.value.location == "project.ruleset"
+    assert error.value.reason == (
+        "'custom' is not a bundled ruleset; pass its file with --ruleset or ruleset="
+    )
+
+
 def test_add_missing_bundled_ruleset(tmp_path: Path) -> None:
     target: Path = tmp_path / "project"
     init_project(target, "sample-game", "game-ue", [])

@@ -67,7 +67,7 @@ def add_missing_folders(
     if not config.is_file():
         raise ConfigError(str(config), CONFIG_FILENAME, "not found; run init without --add-missing")
     project = load_config(config)
-    resolved = resolve_project_ruleset(ruleset, project.ruleset)
+    resolved = resolve_project_ruleset(ruleset, project.ruleset, str(config))
     folders = _plan_folders(target, resolved.folders)
     if not dry_run:
         _create_folders(target, folders)

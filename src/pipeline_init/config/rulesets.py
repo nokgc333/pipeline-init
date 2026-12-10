@@ -150,8 +150,14 @@ def resolve_ruleset(value: str) -> Ruleset:
     return load_bundled_ruleset(value)
 
 
-def resolve_project_ruleset(value: str | None, recorded: str) -> Ruleset:
-    """Resolve a project's ruleset and check its name against the configuration."""
+def resolve_project_ruleset(value: str | None, recorded: str, config: str) -> Ruleset:
+    """Resolve a project's ruleset and check its name against the pipeline.toml at config."""
+    if value is None and recorded not in BUNDLED_RULESETS:
+        raise RulesetError(
+            config,
+            "project.ruleset",
+            f"{recorded!r} is not a bundled ruleset; pass its file with --ruleset or ruleset=",
+        )
     ruleset_value = value if value is not None else recorded
     resolved = resolve_ruleset(ruleset_value)
     if resolved.name != recorded:
