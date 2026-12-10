@@ -5,6 +5,7 @@ import pytest
 
 import pipeline_init
 from pipeline_init.api import Project
+from pipeline_init.config.names import NameMismatchError
 from pipeline_init.config.project import ConfigError, DccConfig
 from pipeline_init.config.rulesets import RulesetError
 from pipeline_init.init import init_project
@@ -109,6 +110,90 @@ def test_project_frozen(project_root: Path, tmp_path: Path) -> None:
 
 
 def test_public_api() -> None:
-    assert pipeline_init.__all__ == ["Project", "__version__", "load"]
+    assert pipeline_init.__all__ == ["NameMismatchError", "Project", "__version__", "load"]
+    assert vars(pipeline_init)["NameMismatchError"] is NameMismatchError
     assert pipeline_init.Project is Project
     assert pipeline_init.load is pipeline_init.api.load
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("assets/props/crate_model_v001.blend", id="str-path"),
+        pytest.param(Path("assets/props/crate_model_v001.blend"), id="path-object"),
+        pytest.param("crate_model_v001.blend", id="bare-name"),
+    ],
+)
+def test_parse(project_root: Path, path: str | Path) -> None:
+    project: Project = pipeline_init.load(project_root)
+    method: str = "parse"
+    assert not Path(path).exists()
+    assert getattr(project, method)(path) == {
+        "asset": "crate",
+        "task": "model",
+        "version": "001",
+        "ext": "blend",
+    }
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("assets/props/crate_paint_v001.blend", id="invalid-task"),
+        pytest.param("Crate.blend", id="invalid-name"),
+    ],
+)
+def test_parse_mismatch(project_root: Path, path: str) -> None:
+    project: Project = pipeline_init.load(project_root)
+    method: str = "parse"
+    with pytest.raises(NameMismatchError, match="does not match"):
+        getattr(project, method)(path)
+
+
+@pytest.mark.parametrize(
+    "template", [pytest.param((), id="default"), pytest.param(("file",), id="positional")]
+)
+def test_format_round_trip(project_root: Path, template: tuple[str, ...]) -> None:
+    project: Project = pipeline_init.load(project_root)
+    format_method, parse_method = "format", "parse"
+    values: dict[str, str] = {"asset": "crate", "task": "model", "version": "001", "ext": "blend"}
+    name: str = getattr(project, format_method)(*template, **values)
+    assert name == "crate_model_v001.blend"
+    assert getattr(project, parse_method)(name) == values
+
+
+@pytest.mark.parametrize(
+    "tokens, reason",
+    [
+        pytest.param({"task": "paint", "ext": "blend"}, "invalid value: task", id="invalid-task"),
+        pytest.param({"task": "model"}, "missing value: ext", id="missing-ext"),
+        pytest.param(
+            {"task": "model", "ext": "blend", "unknown": "value"},
+            "unknown value: unknown",
+            id="unknown-token",
+        ),
+    ],
+)
+def test_format_mismatch(project_root: Path, tokens: dict[str, str], reason: str) -> None:
+    project: Project = pipeline_init.load(project_root)
+    method: str = "format"
+    with pytest.raises(NameMismatchError, match=reason):
+        getattr(project, method)(asset="crate", version="001", **tokens)
+
+
+@pytest.mark.parametrize(
+    "method, args, kwargs",
+    [
+        pytest.param("parse", ("crate_model_v001.blend",), {"template": "shot"}, id="parse"),
+        pytest.param("format", ("shot",), {}, id="format"),
+    ],
+)
+def test_unknown_template(
+    project_root: Path, method: str, args: tuple[str, ...], kwargs: dict[str, str]
+) -> None:
+    project: Project = pipeline_init.load(project_root)
+    with pytest.raises(RulesetError) as error:
+        getattr(project, method)(*args, **kwargs)
+    assert error.value.source == project.ruleset.name
+    assert error.value.location == "templates.shot"
+    assert error.value.reason == "not defined; available: file"
