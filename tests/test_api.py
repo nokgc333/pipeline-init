@@ -62,7 +62,14 @@ def test_load_custom_ruleset(tmp_path: Path, ruleset_path: Path) -> None:
     target: Path = tmp_path / "project"
     init_project(target, "custom-project", str(ruleset_path), [])
     with pytest.raises(RulesetError, match="unknown bundled ruleset"):
+        pipeline_init.load(target, ruleset="nope")
+    with pytest.raises(RulesetError) as error:
         pipeline_init.load(target)
+    assert error.value.source == str((target / "pipeline.toml").resolve())
+    assert error.value.location == "project.ruleset"
+    assert error.value.reason == (
+        "'custom' is not a bundled ruleset; pass its file with --ruleset or ruleset="
+    )
     project: Project = pipeline_init.load(target, ruleset=str(ruleset_path))
     assert project.root == target.resolve()
     assert project.config.name == "custom-project"
