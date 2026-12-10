@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from pipeline_init.config.project import parse_config
@@ -38,3 +39,15 @@ def test_init_json_process(tmp_path: Path) -> None:
     parsed = json.loads(result.stdout)
     assert parsed["exit_code"] == 4
     assert result.stderr.startswith("error: ")
+
+
+def test_init_process_finishes_within_one_second(tmp_path: Path) -> None:
+    """Time the whole command, including interpreter startup and imports."""
+    dccs: list[str] = ["--dcc", "houdini", "--dcc", "unreal", "--dcc", "blender"]
+    argv: list[str] = [sys.executable, "-m", "pipeline_init", "init", str(tmp_path / "project")]
+    argv.extend(["--name", "x", "--ruleset", "game-ue", *dccs])
+    started: float = time.perf_counter()
+    result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False)
+    elapsed: float = time.perf_counter() - started
+    assert result.returncode == 0
+    assert elapsed < 1
