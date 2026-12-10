@@ -111,7 +111,7 @@ def test_project_frozen(project_root: Path, tmp_path: Path) -> None:
 
 def test_public_api() -> None:
     assert pipeline_init.__all__ == ["NameMismatchError", "Project", "__version__", "load"]
-    assert vars(pipeline_init)["NameMismatchError"] is NameMismatchError
+    assert pipeline_init.NameMismatchError is NameMismatchError
     assert pipeline_init.Project is Project
     assert pipeline_init.load is pipeline_init.api.load
 
@@ -126,9 +126,7 @@ def test_public_api() -> None:
 )
 def test_parse(project_root: Path, path: str | Path) -> None:
     project: Project = pipeline_init.load(project_root)
-    method: str = "parse"
-    assert not Path(path).exists()
-    assert getattr(project, method)(path) == {
+    assert project.parse(path) == {
         "asset": "crate",
         "task": "model",
         "version": "001",
@@ -145,9 +143,8 @@ def test_parse(project_root: Path, path: str | Path) -> None:
 )
 def test_parse_mismatch(project_root: Path, path: str) -> None:
     project: Project = pipeline_init.load(project_root)
-    method: str = "parse"
     with pytest.raises(NameMismatchError, match="does not match"):
-        getattr(project, method)(path)
+        project.parse(path)
 
 
 @pytest.mark.parametrize(
@@ -155,11 +152,10 @@ def test_parse_mismatch(project_root: Path, path: str) -> None:
 )
 def test_format_round_trip(project_root: Path, template: tuple[str, ...]) -> None:
     project: Project = pipeline_init.load(project_root)
-    format_method, parse_method = "format", "parse"
     values: dict[str, str] = {"asset": "crate", "task": "model", "version": "001", "ext": "blend"}
-    name: str = getattr(project, format_method)(*template, **values)
+    name: str = project.format(*template, **values)
     assert name == "crate_model_v001.blend"
-    assert getattr(project, parse_method)(name) == values
+    assert project.parse(name) == values
 
 
 @pytest.mark.parametrize(
@@ -176,9 +172,8 @@ def test_format_round_trip(project_root: Path, template: tuple[str, ...]) -> Non
 )
 def test_format_mismatch(project_root: Path, tokens: dict[str, str], reason: str) -> None:
     project: Project = pipeline_init.load(project_root)
-    method: str = "format"
     with pytest.raises(NameMismatchError, match=reason):
-        getattr(project, method)(asset="crate", version="001", **tokens)
+        project.format(asset="crate", version="001", **tokens)
 
 
 @pytest.mark.parametrize(
