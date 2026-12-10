@@ -11,11 +11,10 @@ from pipeline_init.config.project import (
     load_config,
     parse_config,
 )
-from pipeline_init.config.rulesets import Ruleset, RulesetError, resolve_ruleset
+from pipeline_init.config.rulesets import Ruleset, resolve_project_ruleset, resolve_ruleset
 from pipeline_init.errors import ConflictError
 from pipeline_init.output import CommandResult
 
-DCC_NAMES: tuple[str, ...] = ("houdini", "unreal", "blender")
 _FOLDER_CONFLICT = "exists and is not a directory; nothing was written"
 _FOLDER_ESCAPE = "resolves outside the project; nothing was written"
 
@@ -68,14 +67,7 @@ def add_missing_folders(
     if not config.is_file():
         raise ConfigError(str(config), CONFIG_FILENAME, "not found; run init without --add-missing")
     project = load_config(config)
-    ruleset_value = ruleset if ruleset is not None else project.ruleset
-    resolved = resolve_ruleset(ruleset_value)
-    if resolved.name != project.ruleset:
-        raise RulesetError(
-            ruleset_value,
-            "ruleset",
-            f"{resolved.name!r} does not match {project.ruleset!r} in pipeline.toml",
-        )
+    resolved = resolve_project_ruleset(ruleset, project.ruleset)
     folders = _plan_folders(target, resolved.folders)
     if not dry_run:
         _create_folders(target, folders)

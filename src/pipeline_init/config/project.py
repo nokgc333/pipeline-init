@@ -10,6 +10,7 @@ from pipeline_init.errors import PipelineInitError
 
 SCHEMA_VERSION: tuple[int, int] = (1, 0)
 CONFIG_FILENAME: str = "pipeline.toml"
+DCC_NAMES: tuple[str, ...] = ("houdini", "unreal", "blender")
 
 
 class ConfigError(PipelineInitError):

@@ -2,9 +2,9 @@ from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 import pytest
-from pipeline_init.api import Project
 
 import pipeline_init
+from pipeline_init.api import Project
 from pipeline_init.config.project import ConfigError, DccConfig
 from pipeline_init.config.rulesets import RulesetError
 from pipeline_init.init import init_project
@@ -109,6 +109,6 @@ def test_project_frozen(project_root: Path, tmp_path: Path) -> None:
 
 
 def test_public_api() -> None:
-    assert pipeline_init.__all__ == ["Project", "load", "__version__"]
+    assert pipeline_init.__all__ == ["Project", "__version__", "load"]
     assert pipeline_init.Project is Project
     assert pipeline_init.load is pipeline_init.api.load
