@@ -17,9 +17,11 @@ from pipeline_init.output import CommandResult
 
 DCC_NAMES: tuple[str, ...] = ("houdini", "unreal", "blender")
 _FOLDER_CONFLICT = "exists and is not a directory; nothing was written"
+_FOLDER_ESCAPE = "resolves outside the project; nothing was written"
 
 
 def _plan_folders(target: Path, folders: tuple[str, ...]) -> list[Path]:
+    base = target.resolve()
     planned: dict[Path, None] = {}
     for folder in map(Path, folders):
         for relative in (*reversed(folder.parents[:-1]), folder):
@@ -27,6 +29,8 @@ def _plan_folders(target: Path, folders: tuple[str, ...]) -> list[Path]:
             if path.exists() and not path.is_dir():
                 raise ConflictError(str(path), relative.as_posix(), _FOLDER_CONFLICT)
             if not path.is_dir():
+                if not path.resolve().is_relative_to(base):
+                    raise ConflictError(str(path), relative.as_posix(), _FOLDER_ESCAPE)
                 planned[path] = None
     return list(planned)
 
