@@ -174,7 +174,7 @@ CLI and adapter integration tests use temporary directories and verify output, e
 and preservation of existing files.
 Quality targets are at least 90% line coverage and 80% branch coverage, strict mypy, ruff,
 and enforced layer boundaries.
-CI targets Windows, macOS, and Linux across Python 3.11, 3.12, and 3.13.
+CI targets Windows and Linux across Python 3.11, 3.12, and 3.13, and macOS with Python 3.11 only, because hosted macOS runners are often unavailable.
 Manually exercise the reader in each DCC's bundled Python at alpha and v1.0.
 An optional mutation-testing pass is planned before v1.0.
 
