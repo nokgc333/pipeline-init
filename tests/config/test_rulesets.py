@@ -182,3 +182,30 @@ def test_ruleset_folders() -> None:
     )
     assert ruleset.folders == ("docs", "assets/characters", "assets/props")
     assert parse_ruleset(VALID).folders == ()
+
+
+@pytest.mark.parametrize(
+    "toml_text, location, reason",
+    [
+        pytest.param(
+            VALID.replace('"model"', '"../x"'),
+            "tokens.task",
+            "contains a path separator",
+            id="enum-traversal",
+        ),
+        pytest.param(
+            VALID.replace("{asset}_", "../{asset}_"),
+            "templates.file",
+            "relative path component",
+            id="template-relative",
+        ),
+    ],
+)
+def test_path_safe_ruleset_load(tmp_path: Path, toml_text: str, location: str, reason: str) -> None:
+    path: Path = tmp_path / "unsafe.toml"
+    path.write_text(toml_text, encoding="utf-8")
+    with pytest.raises(RulesetError, match=reason) as error:
+        load_ruleset(path)
+    assert error.value.source == str(path)
+    assert error.value.location == location
+    assert location in str(error.value)
