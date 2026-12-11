@@ -12,6 +12,29 @@ DEFAULT_NAME_PATTERN = r"[a-z][a-z0-9]*"
 TOKEN_NAME_PATTERN = r"[a-z][a-z0-9_]*"
 
 
+def unsafe_value_reason(value: str) -> str | None:
+    """Return why a value is unsafe as part of a file name, if applicable."""
+    if "/" in value or "\\" in value:
+        return "contains a path separator"
+    if value in (".", ".."):
+        return "is a relative path component"
+    return None
+
+
+def unsafe_path_reason(path: str) -> str | None:
+    """Return why an assembled path is unsafe, if applicable."""
+    if "\\" in path:
+        return "contains a backslash"
+    if path.startswith("/"):
+        return "is an absolute path"
+    segments: list[str] = path.split("/")
+    if "" in segments:
+        return "has an empty path segment"
+    if any(segment in (".", "..") for segment in segments):
+        return "contains a relative path component"
+    return None
+
+
 class TokenKind(enum.Enum):
     """The rule used to validate a token's value."""
 
@@ -59,6 +82,10 @@ class Token:
             raise ValueError(f"{self.name}: values must be non-empty and contain no empty string")
         if len(set(self.values)) != len(self.values):
             raise ValueError(f"{self.name}: values contain duplicates")
+        for value in self.values:
+            reason: str | None = unsafe_value_reason(value)
+            if reason is not None:
+                raise ValueError(f"{self.name}: values must not contain {value!r}: {reason}")
 
     def _validate_digits(self) -> None:
         # bool is a subclass of int, so True would otherwise pass as width 1.
@@ -69,6 +96,8 @@ class Token:
 
     def matches(self, value: str) -> bool:
         """Return whether the entire value follows this token's rule."""
+        if unsafe_value_reason(value) is not None:
+            return False
         if self.kind is TokenKind.NAME:
             pattern = DEFAULT_NAME_PATTERN if self.pattern is None else self.pattern
             return re.fullmatch(pattern, value) is not None

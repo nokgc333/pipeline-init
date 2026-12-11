@@ -38,6 +38,18 @@ class TemplateError(ValueError):
 def parse_template(source: str) -> Template:
     if not source:
         raise TemplateError(source, 1, "empty template")
+    backslash: int = source.find("\\")
+    if backslash != -1:
+        raise TemplateError(source, backslash + 1, "backslash in template; use /")
+    if source.startswith("/"):
+        raise TemplateError(source, 1, "absolute path in template")
+    column: int = 1
+    for segment in source.split("/"):
+        if not segment:
+            raise TemplateError(source, column, "empty path segment")
+        if segment in (".", ".."):
+            raise TemplateError(source, column, "relative path component")
+        column += len(segment) + 1
 
     parts: list[Part] = []
     names: set[str] = set()
