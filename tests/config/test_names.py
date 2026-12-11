@@ -111,3 +111,89 @@ def test_unused_tokens_are_ignored() -> None:
 @pytest.mark.parametrize("error_class", ERROR_CLASS_CASES)
 def test_error_is_value_error(error_class: type[ValueError]) -> None:
     assert issubclass(error_class, ValueError)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("../x", id="traversal"),
+        pytest.param("/tmp/x", id="absolute"),
+        pytest.param("a\\b", id="backslash"),
+    ],
+)
+def test_path_safe_format_rejects_value(value: str) -> None:
+    rule: NameRule = NameRule.build(
+        template=parse_template("{asset}"),
+        tokens=(Token("asset", TokenKind.NAME, pattern=".+"),),
+    )
+    with pytest.raises(NameMismatchError) as error:
+        rule.format({"asset": value})
+    assert str(error.value) == (f"invalid value: asset: {value!r} (contains a path separator)")
+
+
+@pytest.mark.parametrize(
+    "value, reason",
+    [
+        pytest.param("a/b", "contains a path separator", id="slash"),
+        pytest.param(".", "is a relative path component", id="dot"),
+        pytest.param("..", "is a relative path component", id="parent"),
+    ],
+)
+def test_path_safe_parse_rejects_value(value: str, reason: str) -> None:
+    rule: NameRule = NameRule.build(
+        template=parse_template("x{asset}y"),
+        tokens=(Token("asset", TokenKind.NAME, pattern=".+"),),
+    )
+    with pytest.raises(NameMismatchError) as error:
+        rule.parse(f"x{value}y")
+    assert str(error.value) == f"invalid value: asset: {value!r} ({reason})"
+
+
+@pytest.mark.parametrize(
+    "source, name, reason",
+    [
+        pytest.param(".{a}", ".", "contains a relative path component", id="dot"),
+        pytest.param("..{a}", "..", "contains a relative path component", id="parent"),
+        pytest.param("{a}/x", "/x", "is an absolute path", id="absolute"),
+        pytest.param("x/{a}/y", "x//y", "has an empty path segment", id="empty-middle"),
+    ],
+)
+def test_path_safe_format_rejects_assembled_name(source: str, name: str, reason: str) -> None:
+    rule: NameRule = NameRule.build(
+        template=parse_template(source),
+        tokens=(Token("a", TokenKind.NAME, pattern="a*"),),
+    )
+    with pytest.raises(NameMismatchError) as error:
+        rule.format({"a": ""})
+    assert str(error.value) == f"invalid name: {name!r} ({reason})"
+
+
+@pytest.mark.parametrize(
+    "name, reason",
+    [
+        pytest.param(".", "contains a relative path component", id="dot"),
+        pytest.param("..", "contains a relative path component", id="parent"),
+        pytest.param("a/../b", "contains a relative path component", id="relative-middle"),
+        pytest.param("a\\b", "contains a backslash", id="backslash"),
+        pytest.param("/a/b", "is an absolute path", id="absolute"),
+        pytest.param("a//b", "has an empty path segment", id="empty-middle"),
+    ],
+)
+def test_path_safe_parse_rejects_relative_name(name: str, reason: str) -> None:
+    rule: NameRule = NameRule.build(
+        template=parse_template("{a}/{b}/{c}"),
+        tokens=tuple(Token(field, TokenKind.NAME) for field in ("a", "b", "c")),
+    )
+    with pytest.raises(NameMismatchError) as error:
+        rule.parse(name)
+    assert str(error.value) == f"invalid name: {name!r} ({reason})"
+
+
+def test_path_safe_folder_round_trip() -> None:
+    rule: NameRule = NameRule.build(
+        template=parse_template("assets/{asset_type}/{asset}"),
+        tokens=(Token("asset_type", TokenKind.NAME), Token("asset", TokenKind.NAME)),
+    )
+    values: dict[str, str] = {"asset_type": "prop", "asset": "chair"}
+    assert rule.format(values) == "assets/prop/chair"
+    assert rule.parse("assets/prop/chair") == values

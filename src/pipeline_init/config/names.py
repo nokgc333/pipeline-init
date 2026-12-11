@@ -5,7 +5,13 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from pipeline_init.config.templates import Literal, Template
-from pipeline_init.config.tokens import DEFAULT_NAME_PATTERN, Token, TokenKind
+from pipeline_init.config.tokens import (
+    DEFAULT_NAME_PATTERN,
+    Token,
+    TokenKind,
+    unsafe_path_reason,
+    unsafe_value_reason,
+)
 
 
 class NameRuleError(ValueError):
@@ -69,6 +75,11 @@ class NameRule:
         for token in self.tokens:
             if token.name not in values:
                 raise NameMismatchError(f"missing value: {token.name}")
+            reason: str | None = unsafe_value_reason(values[token.name])
+            if reason is not None:
+                raise NameMismatchError(
+                    f"invalid value: {token.name}: {values[token.name]!r} ({reason})"
+                )
             if not token.matches(values[token.name]):
                 raise NameMismatchError(f"invalid value: {token.name}: {values[token.name]!r}")
         for name in values:
@@ -78,18 +89,27 @@ class NameRule:
             part.text if isinstance(part, Literal) else values[part.name]
             for part in self.template.parts
         )
+        reason = unsafe_path_reason(name)
+        if reason is not None:
+            raise NameMismatchError(f"invalid name: {name!r} ({reason})")
         # A value may contain the text between fields, so the name could split differently.
         if self.parse(name) != {token.name: values[token.name] for token in self.tokens}:
             raise NameMismatchError(f"ambiguous values: {name!r} splits into different values")
         return name
 
     def parse(self, name: str) -> dict[str, str]:
+        reason: str | None = unsafe_path_reason(name)
+        if reason is not None:
+            raise NameMismatchError(f"invalid name: {name!r} ({reason})")
         match = self.pattern.fullmatch(name)
         if match is None:
             raise NameMismatchError(f"{name!r}: does not match {self.template.source!r}")
         values: dict[str, str] = {}
         for token in self.tokens:
             value = match.group(token.name)
+            reason = unsafe_value_reason(value)
+            if reason is not None:
+                raise NameMismatchError(f"invalid value: {token.name}: {value!r} ({reason})")
             if not token.matches(value):
                 raise NameMismatchError(f"invalid value: {token.name}: {value!r}")
             values[token.name] = value

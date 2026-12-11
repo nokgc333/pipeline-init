@@ -199,3 +199,18 @@ def test_unknown_template(
     assert error.value.source == project.ruleset.name
     assert error.value.location == "templates.shot"
     assert error.value.reason == "not defined; available: file"
+
+
+def test_path_safe_custom_ruleset_format(tmp_path: Path, ruleset_path: Path) -> None:
+    ruleset_path.write_text(
+        ruleset_path.read_text(encoding="utf-8").replace(
+            'kind = "name"', 'kind = "name"\npattern = ".+"'
+        ),
+        encoding="utf-8",
+    )
+    target: Path = tmp_path / "project"
+    init_project(target, "custom-project", str(ruleset_path), [])
+    project: Project = pipeline_init.load(target, ruleset=str(ruleset_path))
+    assert project.format(asset="ok") == "ok"
+    with pytest.raises(NameMismatchError, match="contains a path separator"):
+        project.format(asset="../x")

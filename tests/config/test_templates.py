@@ -93,3 +93,38 @@ def test_template_is_frozen(attribute: str) -> None:
     template = Template(source="{a}", parts=(Field(name="a"),))
     with pytest.raises(FrozenInstanceError):
         setattr(template, attribute, "changed")
+
+
+@pytest.mark.parametrize(
+    "source, column, reason",
+    [
+        pytest.param("{asset}\\x", 8, "backslash in template; use /", id="backslash"),
+        pytest.param("/{asset}", 1, "absolute path in template", id="absolute"),
+        pytest.param("a//{b}", 3, "empty path segment", id="empty-middle"),
+        pytest.param("{a}/", 5, "empty path segment", id="empty-end"),
+        pytest.param("../{asset}", 1, "relative path component", id="relative-start"),
+        pytest.param("{a}/../b", 5, "relative path component", id="relative-middle"),
+        pytest.param("/..\\x", 4, "backslash in template; use /", id="backslash-first"),
+        pytest.param("/../", 1, "absolute path in template", id="absolute-first"),
+        pytest.param("..//{a}", 1, "relative path component", id="leftmost-first"),
+        pytest.param("..", 1, "relative path component", id="parent"),
+        pytest.param(".", 1, "relative path component", id="dot"),
+    ],
+)
+def test_path_safe_template_rejected(source: str, column: int, reason: str) -> None:
+    with pytest.raises(TemplateError, match=reason) as error:
+        parse_template(source)
+    assert error.value.column == column
+    assert str(error.value) == f"{source!r}: column {column}: {reason}"
+
+
+def test_path_safe_template_allows_version_dot() -> None:
+    template: Template = parse_template("{asset}.v{version}")
+    assert template.parts == (Field("asset"), Literal(".v"), Field("version"))
+    assert template.field_names == ("asset", "version")
+
+
+def test_path_safe_template_allows_folder() -> None:
+    template: Template = parse_template("assets/{asset_type}/{asset}")
+    assert template.parts == (Literal("assets/"), Field("asset_type"), Literal("/"), Field("asset"))
+    assert template.field_names == ("asset_type", "asset")

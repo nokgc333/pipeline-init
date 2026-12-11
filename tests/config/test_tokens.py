@@ -2,7 +2,13 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from pipeline_init.config.tokens import DEFAULT_NAME_PATTERN, Token, TokenKind
+from pipeline_init.config.tokens import (
+    DEFAULT_NAME_PATTERN,
+    Token,
+    TokenKind,
+    unsafe_path_reason,
+    unsafe_value_reason,
+)
 
 NAME_MATCHES_DEFAULT_PATTERN_CASES = [
     ("asset1", True),
@@ -150,3 +156,66 @@ def test_invalid_digit_configuration(
 def test_token_is_immutable(attribute: str) -> None:
     with pytest.raises(FrozenInstanceError):
         setattr(Token("asset", TokenKind.NAME), attribute, "changed")
+
+
+@pytest.mark.parametrize(
+    "value, reason",
+    [
+        pytest.param("a/b", "contains a path separator", id="slash"),
+        pytest.param("a\\b", "contains a path separator", id="backslash"),
+        pytest.param("/tmp/x", "contains a path separator", id="absolute"),
+        pytest.param(".", "is a relative path component", id="dot"),
+        pytest.param("..", "is a relative path component", id="parent"),
+        pytest.param("a..b", None, id="embedded-dots"),
+        pytest.param("v.1", None, id="version-dot"),
+        pytest.param("x", None, id="plain"),
+    ],
+)
+def test_path_safe_value_reason(value: str, reason: str | None) -> None:
+    assert unsafe_value_reason(value) == reason
+
+
+@pytest.mark.parametrize(
+    "value, reason",
+    [
+        pytest.param("a/b", "contains a path separator", id="slash"),
+        pytest.param("..", "is a relative path component", id="parent"),
+    ],
+)
+def test_path_safe_enum_values(value: str, reason: str) -> None:
+    with pytest.raises(ValueError, match=reason) as error:
+        Token("asset", TokenKind.ENUM, values=(value,))
+    assert "asset" in str(error.value)
+    assert repr(value) in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        pytest.param("../x", False, id="traversal"),
+        pytest.param("ok", True, id="safe"),
+    ],
+)
+def test_path_safe_name_matches(value: str, expected: bool) -> None:
+    assert Token("asset", TokenKind.NAME, pattern=".+").matches(value) is expected
+
+
+@pytest.mark.parametrize(
+    "path, reason",
+    [
+        pytest.param("a\\b", "contains a backslash", id="backslash"),
+        pytest.param("/a\\b", "contains a backslash", id="backslash-before-absolute"),
+        pytest.param("/tmp/x", "is an absolute path", id="absolute"),
+        pytest.param("", "has an empty path segment", id="empty"),
+        pytest.param("a//b", "has an empty path segment", id="empty-middle"),
+        pytest.param("a/", "has an empty path segment", id="empty-end"),
+        pytest.param("../", "has an empty path segment", id="empty-before-relative"),
+        pytest.param(".", "contains a relative path component", id="dot"),
+        pytest.param("..", "contains a relative path component", id="parent"),
+        pytest.param("a/../b", "contains a relative path component", id="relative-middle"),
+        pytest.param("a/b/c", None, id="folder"),
+        pytest.param("a..b/c", None, id="embedded-dots"),
+    ],
+)
+def test_path_safe_path_reason(path: str, reason: str | None) -> None:
+    assert unsafe_path_reason(path) == reason
