@@ -93,7 +93,7 @@ True
 | `--ruleset RULESET` | `game-ue`・`generic` またはTOMLファイルのパスを指定。 |
 | `--dcc {houdini,unreal,blender}` | 設定内でDCCを有効にする。複数指定する場合は繰り返す。 |
 | `--dry-run` | 書き込まずに作成予定のパスを表示。 |
-| `--add-missing` | 既存プロジェクトに不足するフォルダを追加。`pipeline.toml` は変更しない。任意の `--ruleset` で読み込むルールセットを指定できる。`--name` と `--dcc` は併用不可。 |
+| `--add-missing` | 既存プロジェクトに不足するフォルダを追加。`pipeline.toml` は変更しない。任意の `--ruleset` で読み込むルールセットを指定できるが、その名前は `project.ruleset` と一致する必要がある。`--name` と `--dcc` は併用不可。 |
 | `--format {human,json}` | 共通オプション。既定値は `human`。 |
 | `--debug` | 共通オプション。予期しないエラーのトレースバックを表示。 |
 | `--version` | パッケージの版を表示。 |

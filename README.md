@@ -93,7 +93,7 @@ Global options go before `init`.
 | `--ruleset RULESET` | Use `game-ue`, `generic`, or a TOML file path. |
 | `--dcc {houdini,unreal,blender}` | Enable a DCC in the configuration. Repeat for multiple DCCs. |
 | `--dry-run` | Show planned paths without writing. |
-| `--add-missing` | Add missing ruleset folders to an existing project. Leave `pipeline.toml` unchanged. An optional `--ruleset` overrides resolution; `--name` and `--dcc` are rejected. |
+| `--add-missing` | Add missing ruleset folders to an existing project. Leave `pipeline.toml` unchanged. An optional `--ruleset` overrides resolution, but its name must match `project.ruleset`; `--name` and `--dcc` are rejected. |
 | `--format {human,json}` | Global option; default is `human`. |
 | `--debug` | Global option; show tracebacks for unexpected errors. |
 | `--version` | Show the package version. |
