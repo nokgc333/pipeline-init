@@ -45,7 +45,7 @@ class Ruleset:
         )
 
     def allowed_extensions(self, folder: str) -> tuple[str, ...] | None:
-        """Return the extensions allowed in a project-relative POSIX folder, or None if unrestricted.
+        """Return the extensions allowed in a project-relative POSIX folder, or None if free.
 
         The rule for the deepest matching folder applies to that folder and its subfolders.
         """
