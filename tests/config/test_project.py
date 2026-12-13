@@ -211,7 +211,7 @@ def test_optional_ruleset_file(path: str | None) -> None:
     assert config.ruleset_file == path
     assert config.schema_version == "1.0"
     with pytest.raises(FrozenInstanceError):
-        config.ruleset_file = "other.toml"
+        cast(Any, config).ruleset_file = "other.toml"
 
 
 @pytest.mark.parametrize("value", ['""', "1", "true", "[]", "{}"])

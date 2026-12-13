@@ -2,12 +2,14 @@
 
 import re
 import tomllib
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 
 from pipeline_init.config.names import NameRule, NameRuleError
+from pipeline_init.config.project import ConfigWarning, ProjectConfig
 from pipeline_init.config.templates import TemplateError, parse_template
 from pipeline_init.config.tokens import Token, TokenKind
 from pipeline_init.errors import PipelineInitError
@@ -159,13 +161,17 @@ def resolve_ruleset(value: str) -> Ruleset:
     return load_bundled_ruleset(value)
 
 
-def resolve_project_ruleset(value: str | None, recorded: str, config: str) -> Ruleset:
-    """Resolve a project's ruleset and check its name against the pipeline.toml at config."""
+def resolve_project_ruleset(value: str | None, project: ProjectConfig, config: str) -> Ruleset:
+    """Resolve a project's ruleset and check its recorded name and version."""
+    recorded = project.ruleset
+    if value is None and project.ruleset_file is not None:
+        value = str((Path(config).parent / project.ruleset_file).absolute())
     if value is None and recorded not in BUNDLED_RULESETS:
         raise RulesetError(
             config,
             "project.ruleset",
-            f"{recorded!r} is not a bundled ruleset; pass its file with --ruleset or ruleset=",
+            f"{recorded!r} is not a bundled ruleset; pass its file with --ruleset or ruleset="
+            " or set project.ruleset_file",
         )
     ruleset_value = value if value is not None else recorded
     resolved = resolve_ruleset(ruleset_value)
@@ -175,4 +181,13 @@ def resolve_project_ruleset(value: str | None, recorded: str, config: str) -> Ru
             "ruleset",
             f"{resolved.name!r} does not match {recorded!r} in pipeline.toml",
         )
+    recorded_version = tuple(map(int, project.ruleset_version.split(".")))
+    loaded_version = tuple(map(int, resolved.version.split(".")))
+    reason = (
+        f"recorded version {project.ruleset_version} differs from loaded version {resolved.version}"
+    )
+    if recorded_version[0] != loaded_version[0]:
+        raise RulesetError(config, "project.ruleset_version", f"{reason}; project must be updated")
+    if recorded_version != loaded_version:
+        warnings.warn(f"{config}: project.ruleset_version: {reason}", ConfigWarning, stacklevel=3)
     return resolved

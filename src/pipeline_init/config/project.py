@@ -45,6 +45,7 @@ class ProjectConfig:
     ruleset_version: str
     dcc: Mapping[str, DccConfig]
     tools: Mapping[str, Mapping[str, object]]
+    ruleset_file: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "dcc", FrozenDict(self.dcc))
@@ -76,7 +77,7 @@ def _read_pipeline(data: object, source: str) -> str:
     return version
 
 
-def _read_project(data: object, source: str) -> tuple[str, str, str]:
+def _read_project(data: object, source: str) -> tuple[str, str, str, str | None]:
     table = _require_table(data, source, "project")
     fields: list[str] = []
     for key in ("name", "ruleset"):
@@ -87,7 +88,13 @@ def _read_project(data: object, source: str) -> tuple[str, str, str]:
     version = table.get("ruleset_version")
     if not isinstance(version, str) or re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) is None:
         raise ConfigError(source, "project.ruleset_version", "expected semantic version")
-    return fields[0], fields[1], version
+    ruleset_file = None
+    if "ruleset_file" in table:
+        value = table["ruleset_file"]
+        if not isinstance(value, str) or not value:
+            raise ConfigError(source, "project.ruleset_file", "expected non-empty string")
+        ruleset_file = value
+    return fields[0], fields[1], version, ruleset_file
 
 
 def _read_dcc(data: object, source: str) -> dict[str, DccConfig]:
@@ -115,11 +122,15 @@ def _parse_config(text: str, source: str) -> ProjectConfig:
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(source, "syntax", str(error)) from error
     schema_version = _read_pipeline(data.get("pipeline"), source)
+    name, ruleset, ruleset_version, ruleset_file = _read_project(data.get("project"), source)
     return ProjectConfig(
         schema_version,
-        *_read_project(data.get("project"), source),
+        name,
+        ruleset,
+        ruleset_version,
         _read_dcc(data.get("dcc", {}), source),
         _read_tool(data.get("tool", {}), source),
+        ruleset_file,
     )
 
 

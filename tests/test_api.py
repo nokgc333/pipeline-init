@@ -9,8 +9,8 @@ import pipeline_init
 from pipeline_init.api import Project
 from pipeline_init.config.names import NameMismatchError
 from pipeline_init.config.project import ConfigError, ConfigWarning, DccConfig
-from pipeline_init.config.rulesets import RulesetError
-from pipeline_init.init import init_project
+from pipeline_init.config.rulesets import RulesetError, load_ruleset
+from pipeline_init.init import init_project, render_config
 
 
 @pytest.fixture
@@ -104,12 +104,18 @@ def test_load_custom_ruleset(tmp_path: Path, ruleset_path: Path) -> None:
     init_project(target, "custom-project", str(ruleset_path), [])
     with pytest.raises(RulesetError, match="unknown bundled ruleset"):
         pipeline_init.load(target, ruleset="nope")
+    config = target / "pipeline.toml"
+    config.write_text(
+        render_config("custom-project", load_ruleset(ruleset_path), []),
+        encoding="utf-8",
+    )
     with pytest.raises(RulesetError) as error:
         pipeline_init.load(target)
     assert error.value.source == str((target / "pipeline.toml").resolve())
     assert error.value.location == "project.ruleset"
     assert error.value.reason == (
         "'custom' is not a bundled ruleset; pass its file with --ruleset or ruleset="
+        " or set project.ruleset_file"
     )
     project: Project = pipeline_init.load(target, ruleset=str(ruleset_path))
     assert project.root == target.resolve()

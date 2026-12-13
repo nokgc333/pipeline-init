@@ -10,8 +10,9 @@ import pytest
 from pipeline_init import __version__
 from pipeline_init.cli import ExitCode, main, run
 from pipeline_init.config.project import ConfigError
-from pipeline_init.config.rulesets import RulesetError
+from pipeline_init.config.rulesets import RulesetError, load_ruleset
 from pipeline_init.errors import PipelineInitError
+from pipeline_init.init import render_config
 from pipeline_init.output import INTERNAL_ERROR_DETAILS, CommandResult, error_details
 
 
@@ -330,6 +331,9 @@ def test_init_add_missing_custom_ruleset_without_file(
         encoding="utf-8",
     )
     assert main(["init", str(target), "--name", "x", "--ruleset", str(ruleset_path)]) == 0
+    (target / "pipeline.toml").write_text(
+        render_config("x", load_ruleset(ruleset_path), []), encoding="utf-8"
+    )
     capsys.readouterr()
     assert main(["init", str(target), "--add-missing"]) == 3
     stderr: str = capsys.readouterr().err

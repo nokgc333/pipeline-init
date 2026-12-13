@@ -1,6 +1,7 @@
 """Plan and create project configuration without overwriting existing files."""
 
 import json
+import os
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -11,7 +12,12 @@ from pipeline_init.config.project import (
     load_config,
     parse_config,
 )
-from pipeline_init.config.rulesets import Ruleset, resolve_project_ruleset, resolve_ruleset
+from pipeline_init.config.rulesets import (
+    Ruleset,
+    is_ruleset_path,
+    resolve_project_ruleset,
+    resolve_ruleset,
+)
 from pipeline_init.errors import ConflictError
 from pipeline_init.output import CommandResult
 from pipeline_init.rollback import CreatedPaths
@@ -35,13 +41,17 @@ def _plan_folders(target: Path, folders: tuple[str, ...]) -> list[Path]:
     return list(planned)
 
 
-def render_config(name: str, ruleset: Ruleset, dccs: Sequence[str]) -> str:
+def render_config(
+    name: str, ruleset: Ruleset, dccs: Sequence[str], ruleset_file: str | None = None
+) -> str:
     """Render project TOML with each requested DCC enabled once in order."""
     fields = {
         "name": name,
         "ruleset": ruleset.name,
         "ruleset_version": ruleset.version,
     }
+    if ruleset_file is not None:
+        fields["ruleset_file"] = ruleset_file
     version = ".".join(map(str, SCHEMA_VERSION))
     text = f'[pipeline]\nschema_version = "{version}"\n\n[project]\n'
     text += "".join(
@@ -68,7 +78,7 @@ def add_missing_folders(
     if not config.is_file():
         raise ConfigError(str(config), CONFIG_FILENAME, "not found; run init without --add-missing")
     project = load_config(config)
-    resolved = resolve_project_ruleset(ruleset, project.ruleset, str(config))
+    resolved = resolve_project_ruleset(ruleset, project, str(config))
     folders = _plan_folders(target, resolved.folders)
     if not dry_run:
         with CreatedPaths() as paths:
@@ -92,7 +102,14 @@ def init_project(
 ) -> CommandResult:
     """Validate and plan project configuration, then create it unless dry running."""
     resolved = resolve_ruleset(ruleset)
-    text = render_config(name, resolved, dccs)
+    ruleset_file = None
+    if is_ruleset_path(ruleset):
+        file = Path(ruleset).resolve()
+        try:
+            ruleset_file = Path(os.path.relpath(file, target.resolve())).as_posix()
+        except ValueError:
+            ruleset_file = file.as_posix()
+    text = render_config(name, resolved, dccs, ruleset_file)
     parse_config(text, "--name")
     config = target / CONFIG_FILENAME
     if target.exists() and not target.is_dir():
