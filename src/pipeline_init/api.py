@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
+from pipeline_init.config.names import NameMismatchError as NameMismatchError
 from pipeline_init.config.names import NameRule
 from pipeline_init.config.project import (
     CONFIG_FILENAME,

@@ -64,8 +64,10 @@ def _require_table(data: object, source: str, location: str) -> dict[str, object
 
 def _read_pipeline(data: object, source: str) -> str:
     version = _require_table(data, source, "pipeline").get("schema_version")
-    if not isinstance(version, str) or re.fullmatch(r"[0-9]+\.[0-9]+", version) is None:
-        raise ConfigError(source, "pipeline.schema_version", "expected MAJOR.MINOR")
+    if not isinstance(version, str) or re.fullmatch(r"[0-9]{1,9}\.[0-9]{1,9}", version) is None:
+        raise ConfigError(
+            source, "pipeline.schema_version", "expected MAJOR.MINOR (at most 9 digits per number)"
+        )
     major, minor = map(int, version.split("."))
     if major != SCHEMA_VERSION[0]:
         reason = f"unsupported major version {version} (supported: {SCHEMA_VERSION[0]}.x)"
@@ -86,8 +88,15 @@ def _read_project(data: object, source: str) -> tuple[str, str, str, str | None]
             raise ConfigError(source, f"project.{key}", "expected non-empty string")
         fields.append(value)
     version = table.get("ruleset_version")
-    if not isinstance(version, str) or re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) is None:
-        raise ConfigError(source, "project.ruleset_version", "expected semantic version")
+    if (
+        not isinstance(version, str)
+        or re.fullmatch(r"[0-9]{1,9}(\.[0-9]{1,9}){2}", version) is None
+    ):
+        raise ConfigError(
+            source,
+            "project.ruleset_version",
+            "expected semantic version (at most 9 digits per number)",
+        )
     ruleset_file = None
     if "ruleset_file" in table:
         value = table["ruleset_file"]

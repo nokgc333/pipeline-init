@@ -206,8 +206,13 @@ def _read_ruleset(data: object, source: str) -> tuple[str, str]:
     if not isinstance(name, str):
         raise RulesetError(source, "ruleset.name", "expected string")
     version = data.get("version")
-    if not isinstance(version, str) or re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) is None:
-        raise RulesetError(source, "ruleset.version", "expected semantic version")
+    if (
+        not isinstance(version, str)
+        or re.fullmatch(r"[0-9]{1,9}(\.[0-9]{1,9}){2}", version) is None
+    ):
+        raise RulesetError(
+            source, "ruleset.version", "expected semantic version (at most 9 digits per number)"
+        )
     return name, version
 
 
