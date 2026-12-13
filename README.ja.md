@@ -3,34 +3,137 @@
 
 ![CI](https://github.com/nokgc333/pipeline-init/actions/workflows/ci.yml/badge.svg)
 
-ゲーム制作のパイプライン向けに、プロジェクトの雛形づくり・命名規則の検査・安全な版の繰り上げを行うCLIです（Unreal Engine・Houdini・Blender）。
+ゲーム制作のパイプライン向けに、プロジェクトの雛形づくり・命名規則の検査・安全な版の繰り上げを行うCLI（Unreal Engine・Houdini・Blender）。
 
 ## 状態
 
-プレアルファ。リポジトリの土台のみで、利用できる機能はまだない。
-現在のパッケージは `__version__` のみを公開し、CLIの入口は未実装。
+プレアルファ。プロジェクトの初期化と共通設定の読み込みは利用できる。
 v1.0は2026年12月下旬を予定。
 
-## 予定する機能
+実装済み:
 
-- `init`: 規則セットからフォルダ構成とプロジェクト設定を作成。
-- `check`: 命名・配置の違反と修正候補を表示。
-- `bump`: 次の版をプレビューし、明示的な適用時にファイルをコピー。
-- 後続のパイプラインツールが共通で読むプロジェクト設定 `pipeline.toml`。
-- Houdini・Unreal Engine・Blender向けのDCCアダプター。Mayaは後から追加可能。
+- `init`: フォルダと `pipeline.toml` を作成。`--dry-run` でプレビューし、`--add-missing` で不足するフォルダを追加できる。
+- 同梱の `game-ue`・`generic` と、独自のTOMLルールセット。命名テンプレート・フォルダ構成・配置ルール・除外グロブに対応。
+- 独自ルールセットの場所を指定する任意キー `project.ruleset_file`。読み込み時に記録されたルールセット名と版を照合する。メジャー版の不一致はエラー、それ以外の版の違いは警告。
+- プロジェクトの読み込み・名前の生成と解析・DCC設定の取得・配置と除外の照会を行う公開Python API。
+- プロジェクト設定とルールセットのJSON Schemaを同梱。スキーマで表せない制約は実行時にも検証する。
+- 安全性の検査・書き込み失敗時のロールバック・読み込み後に変更できない設定。実行時の外部依存はなく、Python 3.11以上が必要。
+
+今後の予定: `check`・`bump`、Houdini・Unreal Engine・Blender向けのDCCアダプター、`doctor` / `schema` コマンド。
+DCC設定の保存と読み込みは実装済み。アダプターによるファイル生成は今後の予定。
+
+## クイックスタート
+
+[uv](https://docs.astral.sh/uv/)をインストールする。まだPyPIに公開していないので、uvがこのリポジトリから直接インストールする。
+`sample-game` が存在しない作業用ディレクトリから実行する。
+
+```sh
+uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init init sample-game --name sample-game --ruleset game-ue --dcc unreal
+cat sample-game/pipeline.toml
+```
+以下は `init` の出力の抜粋。その次のブロックが作成された設定。
+
+```text
+created sample-game
+created sample-game/assets
+...
+created sample-game/pipeline.toml
+```
+
+```toml
+[pipeline]
+schema_version = "1.0"
+
+[project]
+name = "sample-game"
+ruleset = "game-ue"
+ruleset_version = "0.4.0"
+
+[dcc.unreal]
+enabled = true
+```
+
+## Python API
+
+クイックスタート後、同じディレクトリから実行する。
+`load()` は開始ディレクトリとその親から、最も近い `pipeline.toml` を探す。
+`parse()` はパスの最後の要素を解析する。版を含め、トークンの値は文字列で扱う。
+
+```sh
+uv run --no-project --with git+https://github.com/nokgc333/pipeline-init python - <<'PYTHON'
+import pipeline_init
+
+project = pipeline_init.load("sample-game")
+name = project.format(asset="tree", task="model", version="001", ext="blend")
+print(name)
+print(project.parse(name))
+print(project.dcc("unreal").enabled)
+print(project.ruleset.allowed_extensions("exports"))
+print(project.ruleset.is_excluded("assets/backup/tree.blend"))
+PYTHON
+```
+
+```text
+tree_model_v001.blend
+{'asset': 'tree', 'task': 'model', 'version': '001', 'ext': 'blend'}
+True
+('fbx', 'usd', 'abc')
+True
+```
+
+## CLIリファレンス
+
+現在のサブコマンドは `init` のみ。
+共通オプションは `init` より前に指定する。
+
+| コマンド・オプション | 動作 |
+| --- | --- |
+| `init [path]` | プロジェクトを作成。パスの既定値は `.`。`--add-missing` 使用時を除き `--name` と `--ruleset` が必須。 |
+| `--name NAME` | プロジェクト名を指定。 |
+| `--ruleset RULESET` | `game-ue`・`generic` またはTOMLファイルのパスを指定。 |
+| `--dcc {houdini,unreal,blender}` | 設定内でDCCを有効にする。複数指定する場合は繰り返す。 |
+| `--dry-run` | 書き込まずに作成予定のパスを表示。 |
+| `--add-missing` | 既存プロジェクトに不足するフォルダを追加。`pipeline.toml` は変更しない。任意の `--ruleset` で読み込むルールセットを指定できる。`--name` と `--dcc` は併用不可。 |
+| `--format {human,json}` | 共通オプション。既定値は `human`。 |
+| `--debug` | 共通オプション。予期しないエラーのトレースバックを表示。 |
+| `--version` | パッケージの版を表示。 |
+| `-h`, `--help` | CLIまたは `init` のヘルプを表示。 |
+
+`--format json` はコマンドの結果と処理済みエラーを、1つのJSON文書として標準出力に書き出す。
+キーは `schema_version`・`command`・`exit_code`・`result`・`error`。
+診断は標準エラー出力に送る。引数エラーとヘルプはJSONモードでもargparseのテキストになる。
+
+終了コード:
+
+- `0`: 成功。
+- `1`: 今後実装する `check` の違反検出用に予約。
+- `2`: コマンドの使い方・引数が不正。
+- `3`: 設定・ルールセットが不正。
+- `4`: ファイルシステム上の競合。上書きや安全でないフォルダ作成を防ぐために停止。
+- `5`: 予期しない内部エラー。
+
+## 安全性
+
+- 既存ファイルは上書きしない。設定ファイルは排他的に新規作成する。
+- 書き込みに失敗すると、その実行で作成したパスを巻き戻す。既存パスと空でないフォルダは残す。削除失敗はエラーに付記する。
+- 命名とルールセットのフォルダ検証で、安全でないパスやWindowsで使えない名前を拒否する。新規作成予定のフォルダの解決先はプロジェクト内に限定する。
+- 検証する名前とルールセットのフォルダパスは、UTF-8で各要素255バイト、相対パス全体4096バイトを上限とする。
+- 読み込んだ設定とルールセットは変更できない。DCCとツールの入れ子の設定も対象。
 
 ## 設計
 
-対象範囲・構成・予定するインターフェースは[設計書](docs/design.md)を参照。
+対象範囲・構成・実装済みの契約・予定するインターフェースは[設計書](docs/design.md)を参照。
 
 ## 開発
 
-前提: [uv](https://docs.astral.sh/uv/) と Python 3.11以上。
+前提: uvとPython 3.11以上。リポジトリのルートから実行する。
 
 ```sh
 uv sync
-uv run pytest
-uv run ruff check
+uv run pytest -q
+uv run pytest --cov --cov-report=term-missing --cov-report=json
+uv run python scripts/coverage_gate.py coverage.json --lines 90 --branches 80
+uv run ruff check .
 uv run mypy
 ```
 

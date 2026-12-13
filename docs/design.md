@@ -1,7 +1,9 @@
 # Design
 
-This document describes planned behavior, not an implemented API.
-The current foundation exposes only `__version__` and has no CLI entry point.
+Implemented: IF-001 project configuration, including optional `project.ruleset_file`,
+and IF-002 JSON results and exit codes for `init`, the only current subcommand.
+IF-003, IF-004, and IF-005 remain planned.
+The public Python API and bundled rulesets are available; see the [README](../README.md).
 
 ## Purpose and scope
 
@@ -43,19 +45,24 @@ Windows coverage comes from CI; physical Windows testing is outside the current 
 
 ## Architecture
 
-One Python distribution contains CLI, core, adapter, and configuration layers.
-The CLI will use standard-library `argparse` and coordinate filesystem operations.
+The architecture keeps CLI, core, adapter, and configuration layers in one Python distribution.
+The adapter layer remains planned.
+The CLI uses standard-library `argparse` and coordinates filesystem operations.
 The core accepts paths and rulesets and returns findings; it knows nothing about DCCs
 or version control.
-Adapters provide DCC-specific defaults and generated configuration files.
-They are discovered through the `pipeline_init.adapters` entry-point group.
+Planned adapters provide DCC-specific defaults and generated configuration files.
+They will be discovered through the `pipeline_init.adapters` entry-point group.
 The shared configuration reader loads and validates the public configuration contract.
 The core and adapters depend on this reader, as do downstream tools.
 
 Runtime dependencies remain empty because the reader must run inside Python bundled
 with Unreal Engine, Houdini, and Blender without installing external packages.
 TOML is read using standard-library `tomllib`; paths use `pathlib`.
-Tests will enforce dependency direction to keep DCC and version-control concerns out of the core.
+[Layer tests](../tests/test_layers.py) enforce imports from entry to application to core.
+Core modules are `config`, `frozen`, `errors`, `rollback`, `schemas`, and `output`;
+application modules are `init` and `api`; entry modules are `cli`, `__main__`, and the package initializer.
+The initializer imports only the public API. DCC SDK and version-control imports are forbidden.
+Direct adapter imports are forbidden outside the reserved adapter package; discovery remains planned.
 
 ```mermaid
 flowchart TD
@@ -71,7 +78,8 @@ flowchart TD
 
 ### IF-001: Project configuration
 
-`init` will create `pipeline.toml` at the project root.
+`init` creates `pipeline.toml` at the project root.
+This example includes optional settings a user can add after initialization.
 
 ```toml
 [pipeline]
@@ -80,7 +88,7 @@ schema_version = "1.0"
 [project]
 name = "sample-game"
 ruleset = "game-ue"
-ruleset_version = "1.0.0"
+ruleset_version = "0.4.0"
 
 [dcc.houdini]
 enabled = true
@@ -99,19 +107,62 @@ A newer minor version is accepted with a warning; unknown fields are ignored.
 Each `[tool.<name>]` value must be a table, but its contents belong to that tool
 and are not validated by `pipeline-init`.
 
+An optional `project.ruleset_file` selects a custom ruleset file, relative to `pipeline.toml`
+or absolute. `init` records a custom file path relative to the project when possible.
+An explicit CLI `--ruleset` or Python `load(..., ruleset=...)` takes precedence,
+then `ruleset_file`, then the recorded bundled name.
+The loaded name must match the recorded name. A ruleset major-version mismatch is an error;
+any other numeric version difference produces a warning.
+See [project parsing](../src/pipeline_init/config/project.py) and
+[ruleset resolution](../src/pipeline_init/config/rulesets.py).
+
+Configuration uses frozen dataclasses and [FrozenDict](../src/pipeline_init/frozen.py).
+Nested DCC and tool dictionaries become read-only mappings, and lists become tuples.
+Ruleset templates and placement mappings are also immutable.
+
+### Rulesets and schemas
+
+The bundled [game-ue](../src/pipeline_init/rulesets/game-ue.toml) and
+[generic](../src/pipeline_init/rulesets/generic.toml) rulesets define tokens, naming templates,
+folder layouts, and exclusions. `game-ue` also defines placement rules.
+`layout.folders` lists project-relative folders to create; it is optional for older rulesets.
+Layout and placement folders reject duplicates or case-only collisions within each table.
+
+`placement` maps folders to nonempty lists of unique lowercase extensions without dots.
+`allowed_extensions(folder)` uses the deepest matching ancestor and applies to its subfolders;
+it returns `None` when no rule applies.
+`exclude` contains project-relative POSIX globs. `*` and `?` match within a segment;
+a whole-segment `**` matches zero or more segments. Patterns without `/` match at any depth.
+Matching is case-sensitive and covers the whole supplied path.
+`is_excluded(path)` queries these rules; filesystem checking remains planned.
+The matcher tracks segment states in one pass, so time is linear in path length for a fixed pattern.
+See [ruleset parsing and matching](../src/pipeline_init/config/rulesets.py).
+
+Draft 2020-12 JSON Schemas describe the TOML data models:
+[project](../src/pipeline_init/schemas/project.schema.json) and
+[ruleset](../src/pipeline_init/schemas/ruleset.schema.json).
+`pipeline_init.schemas.load_schema("project")` or `load_schema("ruleset")` returns a fresh document.
+Runtime parsers perform additional semantic checks, including token references, regular expressions,
+path safety, glob validity, and ruleset resolution. Loading uses those parsers, not a JSON Schema engine.
+
 ### IF-002: Machine output and exit codes
 
-Every command will support `--format json` on standard output.
-Diagnostics go to standard error.
+The implemented `init` command supports the global `--format json` option before the subcommand.
+[Output rendering](../src/pipeline_init/output.py) emits one document with `schema_version` (`"1.0"`),
+`command`, `exit_code`, `result`, and `error`.
+Success has a result and null error; handled failures have a null result and error details
+(`source`, `location`, `reason`). Diagnostics go to standard error.
+Argument errors and help use argparse text rather than the JSON envelope.
+See the [CLI boundary](../src/pipeline_init/cli.py).
 Output compatibility follows the same major/minor rules as IF-001.
 
 | Code | Meaning |
 | --- | --- |
 | 0 | Success; no violations |
-| 1 | Violations found by `check` |
+| 1 | Reserved for violations found by planned `check` |
 | 2 | Invalid command usage or arguments |
 | 3 | Invalid configuration or ruleset |
-| 4 | Conflict; operation stopped to prevent overwrite |
+| 4 | Filesystem conflict; stopped to prevent overwrite or unsafe folder creation |
 | 5 | Unexpected internal error |
 
 ### IF-003: Shared report format
@@ -159,8 +210,17 @@ Git pre-commit hooks and Perforce triggers convert their inputs to this contract
 ## Safety principles
 
 - Never overwrite existing files; stop on conflicts and explain the affected paths.
-- `bump` previews by default; `bump --apply` copies to the next version so older versions remain.
-- Resolve and validate paths so they cannot escape the project root.
+- Planned `bump` previews by default; `bump --apply` copies to the next version so older versions remain.
+- Validate relative naming and ruleset folder paths; planned new folders must resolve inside the project root.
+- Reject Windows reserved names, forbidden characters, and trailing dots or spaces.
+  Validated token values and path segments are limited to 255 UTF-8 bytes;
+  assembled names and ruleset folder paths are limited to 4096 UTF-8 bytes.
+  See [token safety checks](../src/pipeline_init/config/tokens.py) and
+  [name validation](../src/pipeline_init/config/names.py).
+- Use [CreatedPaths](../src/pipeline_init/rollback.py) for `init` and `--add-missing` writes.
+  Create configuration with exclusive file access. On failure, remove this run's files and then
+  directories in reverse order. Keep existing paths and nonempty directories.
+  Attach cleanup failures to the original exception. See [initialization](../src/pipeline_init/init.py).
 - Treat configuration as data; never execute code from it.
 - Suggest corrections for violations instead of automatically renaming files.
 
@@ -169,11 +229,14 @@ Git pre-commit hooks and Perforce triggers convert their inputs to this contract
 Write core and reader tests before implementation: red, green, then refactor.
 Target approximately 70% unit tests, 10% property-based tests, and 20% CLI integration tests.
 Unit tests cover parsing, templates, versions, exceptions, baselines, and configuration validation.
-Future property-based tests check template round trips and versions exceeding existing maxima.
+[Property-based tests](../tests/config/test_names_properties.py) check naming round trips and rejection of ambiguous token values.
+Tests for version bumps exceeding existing maxima remain planned.
 CLI and adapter integration tests use temporary directories and verify output, exit codes,
 and preservation of existing files.
 Quality targets are at least 90% line coverage and 80% branch coverage, strict mypy, ruff,
 and enforced layer boundaries.
+The [coverage gate](../scripts/coverage_gate.py) reads coverage JSON and enforces line and branch
+thresholds independently (90% and 80%). CI generates that report with pytest-cov and runs the gate.
 CI targets Windows and Linux across Python 3.11, 3.12, and 3.13, and macOS with Python 3.11 only,
 because hosted macOS runners are often unavailable.
 Manually exercise the reader in each DCC's bundled Python at alpha and v1.0.

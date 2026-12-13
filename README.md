@@ -7,30 +7,133 @@ Project scaffolding, naming-convention checks and safe version bumps for game pi
 
 ## Status
 
-Pre-alpha: repository foundation only; nothing usable yet.
-The package currently exposes only `__version__`, with no CLI entry point.
+Pre-alpha. Project initialization and the shared configuration reader work today.
 v1.0 is targeted for late December 2026.
 
-## Planned features
+Implemented:
 
-- `init`: create a project structure and configuration from a ruleset.
-- `check`: report naming and location violations with suggested fixes.
-- `bump`: preview the next version and copy files when explicitly applied.
-- Shared `pipeline.toml` project configuration read by downstream pipeline tools.
-- DCC adapters for Houdini, Unreal Engine, and Blender; Maya can be added later.
+- `init`: create folders and `pipeline.toml`, preview with `--dry-run`, or add missing folders with `--add-missing`.
+- Bundled `game-ue` and `generic` rulesets, plus custom TOML rulesets. Rulesets support naming templates, folder layouts, placement rules, and exclusion globs.
+- Optional `project.ruleset_file` for custom rulesets. Loading checks the recorded ruleset name and version. A major mismatch is an error; other version differences produce a warning.
+- Public Python API to load projects, format and parse names, read DCC settings, and query placement and exclusions.
+- Bundled JSON Schemas for project configuration and rulesets. Runtime validation also checks constraints that schemas cannot express.
+- Safety checks, rollback on write failure, and immutable loaded configuration. No runtime dependencies; Python 3.11 or newer is required.
+
+Next: `check`, `bump`, DCC adapters for Houdini, Unreal Engine, and Blender, and `doctor` / `schema` commands.
+DCC settings can be stored and read now; adapter-generated files are still planned.
+
+## Quickstart
+
+Install [uv](https://docs.astral.sh/uv/). The package is not on PyPI yet, so uv installs it from this repository.
+Run these commands from a scratch directory where `sample-game` does not exist.
+
+```sh
+uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init init sample-game --name sample-game --ruleset game-ue --dcc unreal
+cat sample-game/pipeline.toml
+```
+The `init` output below is trimmed. The following block is the created configuration.
+
+```text
+created sample-game
+created sample-game/assets
+...
+created sample-game/pipeline.toml
+```
+
+```toml
+[pipeline]
+schema_version = "1.0"
+
+[project]
+name = "sample-game"
+ruleset = "game-ue"
+ruleset_version = "0.4.0"
+
+[dcc.unreal]
+enabled = true
+```
+
+## Python API
+
+Run this after the quickstart, from the same directory.
+`load()` finds the nearest `pipeline.toml` in the starting directory or its parents.
+`parse()` reads the final path component. Token values, including versions, are strings.
+
+```sh
+uv run --no-project --with git+https://github.com/nokgc333/pipeline-init python - <<'PYTHON'
+import pipeline_init
+
+project = pipeline_init.load("sample-game")
+name = project.format(asset="tree", task="model", version="001", ext="blend")
+print(name)
+print(project.parse(name))
+print(project.dcc("unreal").enabled)
+print(project.ruleset.allowed_extensions("exports"))
+print(project.ruleset.is_excluded("assets/backup/tree.blend"))
+PYTHON
+```
+
+```text
+tree_model_v001.blend
+{'asset': 'tree', 'task': 'model', 'version': '001', 'ext': 'blend'}
+True
+('fbx', 'usd', 'abc')
+True
+```
+
+## CLI reference
+
+`init` is the only subcommand currently available.
+Global options go before `init`.
+
+| Command or option | Behavior |
+| --- | --- |
+| `init [path]` | Create a project; path defaults to `.`. Requires `--name` and `--ruleset` unless using `--add-missing`. |
+| `--name NAME` | Set the project name. |
+| `--ruleset RULESET` | Use `game-ue`, `generic`, or a TOML file path. |
+| `--dcc {houdini,unreal,blender}` | Enable a DCC in the configuration. Repeat for multiple DCCs. |
+| `--dry-run` | Show planned paths without writing. |
+| `--add-missing` | Add missing ruleset folders to an existing project. Leave `pipeline.toml` unchanged. An optional `--ruleset` overrides resolution; `--name` and `--dcc` are rejected. |
+| `--format {human,json}` | Global option; default is `human`. |
+| `--debug` | Global option; show tracebacks for unexpected errors. |
+| `--version` | Show the package version. |
+| `-h`, `--help` | Show help for the CLI or `init`. |
+
+`--format json` writes one JSON document to stdout for command results and handled errors.
+It contains `schema_version`, `command`, `exit_code`, `result`, and `error`.
+Diagnostics go to stderr. Argument errors and help use argparse text, even in JSON mode.
+
+Exit codes:
+
+- `0`: success.
+- `1`: reserved for violations found by the planned `check` command.
+- `2`: invalid command usage or arguments.
+- `3`: invalid configuration or ruleset.
+- `4`: filesystem conflict; operation stopped to prevent overwrite or unsafe folder creation.
+- `5`: unexpected internal error.
+
+## Safety
+
+- Existing files are never overwritten. Configuration creation uses exclusive file access.
+- Failed writes roll back paths created by that run. Existing paths and nonempty folders are kept; cleanup failures are attached to the error.
+- Naming and ruleset folder checks reject unsafe paths and Windows names. Planned new folders must resolve inside the project root.
+- Validated names and ruleset folder paths have UTF-8 limits of 255 bytes per segment and 4096 bytes per relative path.
+- Loaded configuration and rulesets are immutable, including nested DCC and tool settings.
 
 ## Design
 
-See [the design document](docs/design.md) for scope, architecture, and planned interfaces.
+See [the design document](docs/design.md) for scope, architecture, implemented contracts, and planned interfaces.
 
 ## Development
 
-Prerequisite: [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer.
+Prerequisite: uv and Python 3.11 or newer. Run from the repository root.
 
 ```sh
 uv sync
-uv run pytest
-uv run ruff check
+uv run pytest -q
+uv run pytest --cov --cov-report=term-missing --cov-report=json
+uv run python scripts/coverage_gate.py coverage.json --lines 90 --branches 80
+uv run ruff check .
 uv run mypy
 ```
 
