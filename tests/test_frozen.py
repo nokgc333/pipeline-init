@@ -2,6 +2,7 @@ import copy
 import pickle
 from collections.abc import Mapping
 from operator import delitem, setitem
+from typing import Any, cast
 
 import pytest
 
@@ -44,9 +45,9 @@ def test_mapping_mutation_rejected() -> None:
 
     frozen = FrozenDict({"a": 1})
     with pytest.raises(TypeError):
-        setitem(frozen, "a", 2)
+        setitem(cast(Any, frozen), "a", 2)
     with pytest.raises(TypeError):
-        delitem(frozen, "a")
+        delitem(cast(Any, frozen), "a")
     assert frozen == {"a": 1}
 
 
@@ -60,7 +61,7 @@ def test_mapping_equality_and_hash() -> None:
     assert plain == frozen
     assert frozen == reordered
     assert frozen != {"a": 2}
-    assert frozen != [("a", 1), ("b", (2, 3))]
+    assert frozen != cast(object, [("a", 1), ("b", (2, 3))])
     assert hash(frozen) == hash(reordered)
     assert {frozen: "value"}[reordered] == "value"
     assert FrozenDict({}) == {}
@@ -91,7 +92,7 @@ def test_round_trip(round_trip: str) -> None:
     assert isinstance(nested[0], FrozenDict)
     assert nested[0]["values"] == (1, 2)
     with pytest.raises(TypeError):
-        setitem(nested[0], "values", ())
+        setitem(cast(Any, nested[0]), "values", ())
 
 
 def test_freeze_nested_containers_and_isolation() -> None:

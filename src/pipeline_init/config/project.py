@@ -3,10 +3,12 @@
 import re
 import tomllib
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from pipeline_init.errors import PipelineInitError
+from pipeline_init.frozen import FrozenDict, freeze
 
 SCHEMA_VERSION: tuple[int, int] = (1, 0)
 CONFIG_FILENAME: str = "pipeline.toml"
@@ -23,19 +25,34 @@ class ConfigWarning(UserWarning):
 
 @dataclass(frozen=True)
 class DccConfig:
+    """Hold a DCC's enabled state and recursively immutable settings."""
+
     name: str
     enabled: bool
-    settings: dict[str, object]
+    settings: Mapping[str, object]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "settings", freeze(dict(self.settings)))
 
 
 @dataclass(frozen=True)
 class ProjectConfig:
+    """Hold project metadata and recursively immutable DCC and tool settings."""
+
     schema_version: str
     name: str
     ruleset: str
     ruleset_version: str
-    dcc: dict[str, DccConfig]
-    tools: dict[str, dict[str, object]]
+    dcc: Mapping[str, DccConfig]
+    tools: Mapping[str, Mapping[str, object]]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "dcc", FrozenDict(self.dcc))
+        object.__setattr__(
+            self,
+            "tools",
+            FrozenDict({name: freeze(dict(settings)) for name, settings in self.tools.items()}),
+        )
 
 
 def _require_table(data: object, source: str, location: str) -> dict[str, object]:

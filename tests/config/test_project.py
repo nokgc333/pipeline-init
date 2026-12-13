@@ -1,6 +1,7 @@
 import warnings
 from operator import delitem, getitem, methodcaller, setitem
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -154,9 +155,9 @@ def test_config_mapping_mutations_rejected(construction: str, operation: str, fi
     before = repr(config)
     with pytest.raises((TypeError, AttributeError)):
         if operation == "set":
-            setitem(target, key, None)
+            setitem(cast(Any, target), key, None)
         elif operation == "delete":
-            delitem(target, key)
+            delitem(cast(Any, target), key)
         else:
             methodcaller("clear")(target)
     assert repr(config) == before
@@ -170,7 +171,7 @@ def test_config_nested_lists_reject_mutation(field: str, operation: str) -> None
         "[tool.scene-checker.options]\nlevels = [[1, 2]]\n"
     )
     table = config.dcc["houdini"].settings if field == "settings" else config.tools["scene-checker"]
-    nested = getitem(table["options"], "levels")
+    nested = getitem(cast(Any, table["options"]), "levels")
     inner = nested[0]
     before = repr(config)
     with pytest.raises((TypeError, AttributeError)):

@@ -2,6 +2,7 @@
 
 import re
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
@@ -10,6 +11,7 @@ from pipeline_init.config.names import NameRule, NameRuleError
 from pipeline_init.config.templates import TemplateError, parse_template
 from pipeline_init.config.tokens import Token, TokenKind
 from pipeline_init.errors import PipelineInitError
+from pipeline_init.frozen import FrozenDict
 
 BUNDLED_RULESETS: tuple[str, ...] = ("game-ue", "generic")
 _FOLDER_PATTERN = re.compile(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
@@ -21,11 +23,16 @@ class RulesetError(PipelineInitError):
 
 @dataclass(frozen=True)
 class Ruleset:
+    """Hold naming tokens, read-only templates, and project folders."""
+
     name: str
     version: str
     tokens: tuple[Token, ...]
-    templates: dict[str, NameRule]
+    templates: Mapping[str, NameRule]
     folders: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "templates", FrozenDict(self.templates))
 
 
 def _read_layout(data: object, source: str) -> tuple[str, ...]:

@@ -1,5 +1,6 @@
 from operator import delitem, methodcaller, setitem
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -221,9 +222,9 @@ def test_templates_reject_mutation(construction: str, operation: str) -> None:
     before = dict(ruleset.templates)
     with pytest.raises((TypeError, AttributeError)):
         if operation == "set":
-            setitem(ruleset.templates, "other", ruleset.templates["file"])
+            setitem(cast(Any, ruleset.templates), "other", ruleset.templates["file"])
         elif operation == "delete":
-            delitem(ruleset.templates, "file")
+            delitem(cast(Any, ruleset.templates), "file")
         else:
             methodcaller("clear")(ruleset.templates)
     assert ruleset.templates == before

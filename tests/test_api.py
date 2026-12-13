@@ -1,6 +1,7 @@
 from dataclasses import FrozenInstanceError
 from operator import getitem, setitem
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -137,7 +138,7 @@ def test_loaded_config_rejects_mutation(project_root: Path, field: str) -> None:
     )
     project = pipeline_init.load(project_root)
     options = project.config.tools["checker"]["options"]
-    levels = getitem(options, "levels")
+    levels = getitem(cast(Any, options), "levels")
     targets: dict[str, tuple[object, object]] = {
         "settings": (project.dcc("houdini").settings, "options"),
         "dcc": (project.config.dcc, "houdini"),
@@ -150,7 +151,7 @@ def test_loaded_config_rejects_mutation(project_root: Path, field: str) -> None:
     target, key = targets[field]
     before = repr(project)
     with pytest.raises((TypeError, AttributeError)):
-        setitem(target, key, None)
+        setitem(cast(Any, target), key, None)
     assert repr(project) == before
 
 
