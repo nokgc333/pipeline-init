@@ -220,7 +220,7 @@ def test_path_safe_custom_ruleset_format(tmp_path: Path, ruleset_path: Path) -> 
 @pytest.mark.parametrize(
     "value, reason",
     [
-        ("C:", "contains a character not allowed on Windows"),
+        ("a|b", "contains a character not allowed on Windows"),
         ("NUL.txt", "is a reserved name on Windows"),
         ("asset.", "ends with a dot or space"),
         ("asset ", "ends with a dot or space"),
@@ -245,3 +245,18 @@ def test_windows_safe_public_api(
             project.format(asset=value)
         else:
             project.parse(value)
+
+
+def test_format_rejects_windows_drive(tmp_path: Path, ruleset_path: Path) -> None:
+    # parse() is not checked here: on Windows, PurePath reads "C:" as a drive.
+    ruleset_path.write_text(
+        ruleset_path.read_text(encoding="utf-8").replace(
+            'kind = "name"', 'kind = "name"\npattern = ".+"'
+        ),
+        encoding="utf-8",
+    )
+    target = tmp_path / "project"
+    init_project(target, "custom-project", str(ruleset_path), [])
+    project = pipeline_init.load(target, ruleset=str(ruleset_path))
+    with pytest.raises(NameMismatchError, match="not allowed on Windows: ':'"):
+        project.format(asset="C:")
