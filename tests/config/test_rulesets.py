@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from pipeline_init import load
 from pipeline_init.config.project import ConfigWarning
@@ -553,3 +555,187 @@ def test_project_ruleset_version_check(
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             assert load(tmp_path, ruleset=explicit).ruleset.version == loaded
+
+
+@pytest.mark.parametrize("prefix", ["", "exclude = []\n"])
+def test_exclude_defaults_to_empty(prefix: str) -> None:
+    parsed = parse_ruleset(prefix + VALID)
+    direct = Ruleset(parsed.name, parsed.version, parsed.tokens, parsed.templates)
+    for ruleset in (parsed, direct):
+        assert ruleset.exclude == ()
+        assert ruleset.is_excluded("assets/crate.blend") is False
+
+
+def test_load_exclude(tmp_path: Path) -> None:
+    patterns = ["Content/Fab/**", "**/backup/**", "*.blend1"]
+    path = tmp_path / "ruleset.toml"
+    path.write_text(f"exclude = {json.dumps(patterns)}\n" + VALID, encoding="utf-8")
+    ruleset = load_ruleset(path)
+    assert ruleset.exclude == tuple(patterns)
+    for name in ("Content/Fab/crate.fbx", "assets/backup/crate.blend", "a/b/crate.blend1"):
+        assert ruleset.is_excluded(name) is True
+    assert ruleset.is_excluded("assets/crate.blend") is False
+
+
+@pytest.mark.parametrize("value", ['"*.blend1"', "1", "true", "{}", "[1]", '["ok", false]'])
+def test_exclude_requires_string_array(value: str) -> None:
+    with pytest.raises(RulesetError) as error:
+        parse_ruleset(f"exclude = {value}\n" + VALID, source="custom.toml")
+    assert error.value.source == "custom.toml"
+    assert error.value.location == "exclude"
+    assert "array of strings" in error.value.reason
+
+
+@pytest.mark.parametrize(
+    "pattern, reason",
+    [
+        ("", "empty"),
+        ("/assets", "/"),
+        ("a\\b", "backslash"),
+        ("a//b", "empty segment"),
+        ("a/", "empty segment"),
+        (".", "."),
+        ("a/./b", "."),
+        ("..", ".."),
+        ("a/../b", ".."),
+        ("a**b", "whole segment"),
+        ("a/**b", "whole segment"),
+        ("a/b**", "whole segment"),
+        ("***", "whole segment"),
+        ("keep", "duplicate"),
+    ],
+)
+def test_exclude_rejects_invalid_pattern(pattern: str, reason: str) -> None:
+    text = f"exclude = {json.dumps(['keep', 'other', pattern])}\n" + VALID
+    with pytest.raises(RulesetError) as error:
+        parse_ruleset(text, source="custom.toml")
+    assert error.value.source == "custom.toml"
+    assert error.value.location == "exclude"
+    assert "exclude[2]:" in error.value.reason
+    assert reason in error.value.reason
+
+
+@pytest.mark.parametrize(
+    "pattern, matches, misses",
+    [
+        (
+            "**/backup/**",
+            ("backup", "backup/a", "a/backup", "a/b/backup/c/d"),
+            ("backups/a", "a/Backup/b", "a/backupx/b"),
+        ),
+        ("a/**/b", ("a/b", "a/x/b", "a/x/y/b"), ("x/a/b", "a/b/c", "a/xb", "ab")),
+        (
+            "Content/Fab/**",
+            ("Content/Fab", "Content/Fab/a", "Content/Fab/a/b"),
+            ("x/Content/Fab/a", "Content/Fabric/a", "content/Fab/a"),
+        ),
+        ("**/file", ("file", "a/file", "a/b/file"), ("file/a", "a/files")),
+        ("**", ("a", "a/b", "a/b/c"), ()),
+        ("a/**/**/b", ("a/b", "a/x/b", "a/x/y/b"), ("a/b/c", "x/a/b")),
+        (
+            "assets/*.blend",
+            ("assets/.blend", "assets/a.blend"),
+            ("assets/a/b.blend", "x/assets/a.blend", "assets/a.blend1"),
+        ),
+        ("a/?.txt", ("a/x.txt", "a/é.txt"), ("a/.txt", "a/xy.txt", "a/x/y.txt")),
+        (
+            "*.blend1",
+            (".blend1", "a.blend1", "a/b/c.blend1"),
+            ("a.blend", "a.BLEND1", "a.blend1/child"),
+        ),
+        (
+            "backup",
+            ("backup", "a/backup", "a/b/backup"),
+            ("backup/file", "a/backup/file", "backups"),
+        ),
+        ("Content/Fab", ("Content/Fab",), ("Content/Fab/a", "a/Content/Fab")),
+        ("a/[x]+.txt", ("a/[x]+.txt",), ("a/x.txt", "a/xx.txt", "a/[x]+Xtxt")),
+        ("a/(x){2}^$|.txt", ("a/(x){2}^$|.txt",), ("a/xx.txt", "a/x.txt")),
+        ("Assets/Crate", ("Assets/Crate",), ("assets/Crate", "Assets/crate")),
+    ],
+)
+def test_exclude_pattern_semantics(
+    pattern: str, matches: tuple[str, ...], misses: tuple[str, ...]
+) -> None:
+    ruleset = parse_ruleset(f"exclude = {json.dumps([pattern])}\n" + VALID)
+    for path in matches:
+        assert ruleset.is_excluded(path) is True, (pattern, path)
+    for path in misses:
+        assert ruleset.is_excluded(path) is False, (pattern, path)
+
+
+def test_exclude_patterns_are_case_sensitive_and_ruleset_local() -> None:
+    first = parse_ruleset('exclude = ["Assets", "assets"]\n' + VALID)
+    second = parse_ruleset('exclude = ["docs"]\n' + VALID)
+    assert first.exclude == ("Assets", "assets")
+    for _ in range(2):
+        assert first.is_excluded("assets") is True
+        assert first.is_excluded("docs") is False
+        assert second.is_excluded("assets") is False
+        assert second.is_excluded("docs") is True
+
+
+@pytest.mark.parametrize("construction", ["parsed", "direct"])
+@pytest.mark.parametrize("operation", ["item", "append", "replace"])
+def test_exclude_rejects_mutation(construction: str, operation: str) -> None:
+    ruleset = parse_ruleset('exclude = ["*.blend1"]\n' + VALID)
+    if construction == "direct":
+        patterns = ["*.blend1"]
+        ruleset = cast(Any, Ruleset)(
+            ruleset.name, ruleset.version, ruleset.tokens, ruleset.templates, exclude=patterns
+        )
+        patterns.clear()
+    assert ruleset.exclude == ("*.blend1",)
+    with pytest.raises((TypeError, AttributeError, FrozenInstanceError)):
+        if operation == "item":
+            setitem(cast(Any, ruleset.exclude), 0, "*")
+        elif operation == "append":
+            methodcaller("append", "*")(ruleset.exclude)
+        else:
+            cast(Any, ruleset).exclude = ()
+    assert ruleset.exclude == ("*.blend1",)
+    assert ruleset.is_excluded("crate.blend1") is True
+    assert ruleset.is_excluded("crate.blend") is False
+
+
+@pytest.mark.parametrize("section", ["layout", "placement"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "first, second, prefix_a, prefix_b",
+    [
+        ("Assets/props", "assets/characters", "Assets", "assets"),
+        ("assets/Props/mesh", "assets/props/material", "assets/Props", "assets/props"),
+        ("Assets", "assets/characters", "Assets", "assets"),
+    ],
+)
+def test_folder_prefix_case_collisions(
+    section: str, reverse: bool, first: str, second: str, prefix_a: str, prefix_b: str
+) -> None:
+    if reverse:
+        first, second = second, first
+        prefix_a, prefix_b = prefix_b, prefix_a
+    if section == "layout":
+        suffix = f"[layout]\nfolders = {json.dumps([first, second])}\n"
+        location = "layout.folders"
+    else:
+        suffix = f'[placement]\n"{first}" = ["blend"]\n"{second}" = ["hip"]\n'
+        location = f"placement.{second}"
+    with pytest.raises(RulesetError) as error:
+        parse_ruleset(VALID + suffix)
+    assert error.value.location == location
+    assert error.value.reason == f"folders differ only in case: {prefix_a!r}, {prefix_b!r}"
+
+
+@settings(deadline=None)
+@given(
+    parts=st.lists(
+        st.text(alphabet="abcXYZ09[]+.$^|(){}", min_size=1, max_size=8), min_size=2, max_size=4
+    ).filter(lambda parts: all(p not in {".", ".."} for p in parts))
+)
+def test_literal_exclude_matches_exact_path(parts: list[str]) -> None:
+    path = "/".join(parts)
+    ruleset = parse_ruleset(f"exclude = {json.dumps([path])}\n" + VALID)
+    assert ruleset.is_excluded(path) is True
+    assert ruleset.is_excluded("prefix/" + path) is False
+    assert ruleset.is_excluded(path + "/child") is False
+    assert ruleset.is_excluded(path + "x") is False

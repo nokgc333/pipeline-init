@@ -253,7 +253,7 @@ def test_init_bundled_ruleset(tmp_path: Path, capsys: pytest.CaptureFixture[str]
         *(str(target / folder) for folder in folders),
         str(target / "pipeline.toml"),
     ]
-    assert 'ruleset_version = "0.3.0"' in config
+    assert 'ruleset_version = "0.4.0"' in config
 
 
 def test_init_unknown_ruleset(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

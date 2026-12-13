@@ -172,7 +172,7 @@ def test_public_api() -> None:
 
 def test_load_exposes_bundled_placement(project_root: Path) -> None:
     ruleset = pipeline_init.load(project_root).ruleset
-    assert ruleset.version == "0.3.0"
+    assert ruleset.version == "0.4.0"
     assert ruleset.placement["renders"] == ("png",)
     assert ruleset.allowed_extensions("assets/characters/hero") == (
         "blend",
@@ -364,3 +364,28 @@ def test_format_rejects_windows_drive(tmp_path: Path, ruleset_path: Path) -> Non
     project = pipeline_init.load(target, ruleset=str(ruleset_path))
     with pytest.raises(NameMismatchError, match="not allowed on Windows: ':'"):
         project.format(asset="C:")
+
+
+@pytest.mark.parametrize("name", ["game-ue", "generic"])
+def test_load_exposes_bundled_exclusions(tmp_path: Path, name: str) -> None:
+    target = tmp_path / "project"
+    init_project(target, "sample", name, [])
+    ruleset = pipeline_init.load(target).ruleset
+    assert ruleset.exclude == ("**/backup/**", "*.blend1")
+    assert ruleset.is_excluded("assets/backup/crate.blend") is True
+    assert ruleset.is_excluded("assets/crate.blend1") is True
+    assert ruleset.is_excluded("assets/crate.blend") is False
+
+
+def test_load_exposes_custom_exclusions(tmp_path: Path, ruleset_path: Path) -> None:
+    ruleset_path.write_text(
+        'exclude = ["Content/Fab/**"]\n' + ruleset_path.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    target = tmp_path / "project"
+    init_project(target, "custom-project", str(ruleset_path), [])
+    ruleset = pipeline_init.load(target).ruleset
+    assert ruleset.exclude == ("Content/Fab/**",)
+    assert ruleset.is_excluded("Content/Fab/crate.fbx") is True
+    assert ruleset.is_excluded("other/Content/Fab/crate.fbx") is False
+    assert ruleset.is_excluded("crate.blend1") is False

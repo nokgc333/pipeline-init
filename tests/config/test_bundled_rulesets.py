@@ -17,7 +17,7 @@ from pipeline_init.config.rulesets import (
 def test_load_bundled_ruleset(name: str) -> None:
     ruleset: Ruleset = load_bundled_ruleset(name)
     assert ruleset.name == name
-    assert ruleset.version == ("0.3.0" if name == "game-ue" else "0.2.0")
+    assert ruleset.version == ("0.4.0" if name == "game-ue" else "0.3.0")
 
 
 def test_bundled_templates() -> None:
@@ -113,3 +113,13 @@ def test_bundled_placement() -> None:
         assert ruleset.allowed_extensions(f"{folder}/nested") == extensions
     assert ruleset.allowed_extensions("docs") is None
     assert load_bundled_ruleset("generic").placement == {}
+
+
+@pytest.mark.parametrize("name", ["game-ue", "generic"])
+def test_bundled_exclusions(name: str) -> None:
+    ruleset = load_bundled_ruleset(name)
+    assert ruleset.exclude == ("**/backup/**", "*.blend1")
+    assert ruleset.is_excluded("backup") is True
+    assert ruleset.is_excluded("assets/backup/crate.blend") is True
+    assert ruleset.is_excluded("assets/crate.blend1") is True
+    assert ruleset.is_excluded("assets/crate.blend") is False
