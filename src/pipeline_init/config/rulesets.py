@@ -32,7 +32,9 @@ class Ruleset:
     folders: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "tokens", tuple(self.tokens))
         object.__setattr__(self, "templates", FrozenDict(self.templates))
+        object.__setattr__(self, "folders", tuple(self.folders))
 
 
 def _read_layout(data: object, source: str) -> tuple[str, ...]:

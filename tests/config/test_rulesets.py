@@ -236,3 +236,10 @@ def test_ruleset_copies_templates() -> None:
     ruleset = Ruleset(parsed.name, parsed.version, parsed.tokens, templates)
     templates.clear()
     assert ruleset.templates == parsed.templates
+
+
+def test_ruleset_freezes_token_and_folder_sequences() -> None:
+    token = Token(name="asset", kind=TokenKind.NAME)
+    ruleset = Ruleset("custom", "1.0.0", [token], {}, ["assets"])  # type: ignore[arg-type]
+    assert ruleset.tokens == (token,)
+    assert ruleset.folders == ("assets",)
