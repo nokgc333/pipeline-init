@@ -1,7 +1,7 @@
 # Naming rules for game assets used with Unreal Engine.
 [ruleset]
 name = "game-ue"
-version = "0.2.0"
+version = "0.3.0"
 
 [layout]
 folders = [
@@ -13,6 +13,14 @@ folders = [
   "renders",
   "docs",
 ]
+
+[placement]
+"assets/characters" = ["blend", "hip", "fbx", "usd", "abc"]
+"assets/props" = ["blend", "hip", "fbx", "usd", "abc"]
+"assets/environments" = ["blend", "hip", "fbx", "usd", "abc"]
+"source" = ["blend", "hip"]
+"exports" = ["fbx", "usd", "abc"]
+"renders" = ["png"]
 
 [tokens.asset]
 kind = "name"

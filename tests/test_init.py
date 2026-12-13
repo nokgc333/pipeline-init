@@ -193,9 +193,10 @@ def test_init_records_absolute_file_when_relpath_fails(
 def test_init_bundled_config_bytes_unchanged(tmp_path: Path, name: str) -> None:
     target = tmp_path / "project"
     init_project(target, "sample", name, ["houdini"])
+    version = "0.3.0" if name == "game-ue" else "0.2.0"
     assert (target / "pipeline.toml").read_bytes() == (
         '[pipeline]\nschema_version = "1.0"\n\n[project]\nname = "sample"\n'
-        f'ruleset = "{name}"\nruleset_version = "0.2.0"\n'
+        f'ruleset = "{name}"\nruleset_version = "{version}"\n'
         "\n[dcc.houdini]\nenabled = true\n"
     ).encode()
 

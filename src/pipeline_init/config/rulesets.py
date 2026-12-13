@@ -4,14 +4,14 @@ import re
 import tomllib
 import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path
 
 from pipeline_init.config.names import NameRule, NameRuleError
 from pipeline_init.config.project import ConfigWarning, ProjectConfig
 from pipeline_init.config.templates import TemplateError, parse_template
-from pipeline_init.config.tokens import Token, TokenKind
+from pipeline_init.config.tokens import Token, TokenKind, unsafe_path_reason
 from pipeline_init.errors import PipelineInitError
 from pipeline_init.frozen import FrozenDict
 
@@ -32,11 +32,37 @@ class Ruleset:
     tokens: tuple[Token, ...]
     templates: Mapping[str, NameRule]
     folders: tuple[str, ...] = ()
+    placement: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "tokens", tuple(self.tokens))
         object.__setattr__(self, "templates", FrozenDict(self.templates))
         object.__setattr__(self, "folders", tuple(self.folders))
+        object.__setattr__(
+            self,
+            "placement",
+            FrozenDict({key: tuple(value) for key, value in self.placement.items()}),
+        )
+
+    def allowed_extensions(self, folder: str) -> tuple[str, ...] | None:
+        """Return the extensions allowed in a project-relative POSIX folder, or None if unrestricted.
+
+        The rule for the deepest matching folder applies to that folder and its subfolders.
+        """
+        while folder:
+            extensions = self.placement.get(folder)
+            if extensions is not None:
+                return extensions
+            folder = folder.rpartition("/")[0]
+        return None
+
+
+def _validate_folder(folder: str, source: str, location: str) -> None:
+    reason = unsafe_path_reason(folder)
+    if reason is not None:
+        raise RulesetError(source, location, f"invalid folder: {folder!r}: {reason}")
+    if _FOLDER_PATTERN.fullmatch(folder) is None:
+        raise RulesetError(source, location, f"invalid folder: {folder!r}")
 
 
 def _read_layout(data: object, source: str) -> tuple[str, ...]:
@@ -50,8 +76,7 @@ def _read_layout(data: object, source: str) -> tuple[str, ...]:
         raise RulesetError(source, "layout.folders", "expected array of strings")
     seen: dict[str, str] = {}
     for folder in folders:
-        if _FOLDER_PATTERN.fullmatch(folder) is None:
-            raise RulesetError(source, "layout.folders", f"invalid folder: {folder!r}")
+        _validate_folder(folder, source, "layout.folders")
         previous = seen.get(folder.casefold())
         if previous == folder:
             raise RulesetError(source, "layout.folders", f"duplicate folder: {folder!r}")
@@ -61,6 +86,30 @@ def _read_layout(data: object, source: str) -> tuple[str, ...]:
             )
         seen[folder.casefold()] = folder
     return tuple(folders)
+
+
+def _read_placement(data: object, source: str) -> dict[str, tuple[str, ...]]:
+    if not isinstance(data, dict):
+        raise RulesetError(source, "placement", "expected table")
+    placement: dict[str, tuple[str, ...]] = {}
+    seen: dict[str, str] = {}
+    for folder, extensions in data.items():
+        location = f"placement.{folder}"
+        _validate_folder(folder, source, location)
+        previous = seen.get(folder.casefold())
+        if previous is not None:
+            raise RulesetError(
+                source, location, f"folders differ only in case: {previous!r}, {folder!r}"
+            )
+        seen[folder.casefold()] = folder
+        if not isinstance(extensions, list) or not extensions:
+            raise RulesetError(source, location, "expected non-empty array of extensions")
+        if not all(isinstance(ext, str) and re.fullmatch(r"[a-z0-9]+", ext) for ext in extensions):
+            raise RulesetError(source, location, "extensions must be strings matching [a-z0-9]+")
+        if len(set(extensions)) != len(extensions):
+            raise RulesetError(source, location, "duplicate extension")
+        placement[folder] = tuple(extensions)
+    return placement
 
 
 def _read_ruleset(data: object, source: str) -> tuple[str, str]:
@@ -130,7 +179,8 @@ def parse_ruleset(text: str, source: str = "<string>") -> Ruleset:
     templates = _build_templates(data.get("templates"), tokens, source)
     # [layout] is optional, so rulesets written before folders existed still load.
     folders = _read_layout(data["layout"], source) if "layout" in data else ()
-    return Ruleset(name, version, tokens, templates, folders)
+    placement = _read_placement(data["placement"], source) if "placement" in data else {}
+    return Ruleset(name, version, tokens, templates, folders, placement)
 
 
 def load_ruleset(path: Path) -> Ruleset:
