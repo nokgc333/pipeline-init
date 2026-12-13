@@ -1,5 +1,6 @@
 import json
 import warnings
+from dataclasses import FrozenInstanceError
 from operator import delitem, methodcaller, setitem
 from pathlib import Path
 from typing import Any, cast
@@ -10,6 +11,7 @@ from pipeline_init import load
 from pipeline_init.config.project import ConfigWarning
 from pipeline_init.config.rulesets import Ruleset, RulesetError, load_ruleset, parse_ruleset
 from pipeline_init.config.tokens import Token, TokenKind
+from pipeline_init.frozen import FrozenDict
 
 VALID: str = """[ruleset]
 name = "game-ue"
@@ -188,6 +190,185 @@ def test_ruleset_folders() -> None:
     )
     assert ruleset.folders == ("docs", "assets/characters", "assets/props")
     assert parse_ruleset(VALID).folders == ()
+
+
+@pytest.mark.parametrize("suffix", ["", "[placement]\n"])
+def test_empty_placement(suffix: str) -> None:
+    ruleset = parse_ruleset(VALID + suffix)
+    assert ruleset.placement == {}
+    assert isinstance(ruleset.placement, FrozenDict)
+    assert ruleset.allowed_extensions("") is None
+    assert ruleset.allowed_extensions("assets/characters") is None
+    direct = Ruleset(ruleset.name, ruleset.version, ruleset.tokens, ruleset.templates)
+    assert direct.placement == {}
+
+
+@pytest.mark.parametrize("folder", ["Assets/hero-01_low", "assets/" + "a" * 255, "console/nul_x"])
+def test_parse_placement(folder: str) -> None:
+    ruleset = parse_ruleset(VALID + f'[placement]\n"{folder}" = ["hip", "blend", "7z"]\n')
+    assert ruleset.placement == {folder: ("hip", "blend", "7z")}
+    assert ruleset.folders == ()
+
+
+@pytest.mark.parametrize("value", ['"assets"', "1", "true", "[]", '["blend"]'])
+def test_placement_requires_table(value: str) -> None:
+    with pytest.raises(RulesetError) as error:
+        parse_ruleset(f"placement = {value}\n" + VALID)
+    assert error.value.location == "placement"
+    assert "table" in error.value.reason
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "",
+        "/abs",
+        "a//b",
+        "a/",
+        "..",
+        ".",
+        "a/../b",
+        "a/./b",
+        "a\\b",
+        "C:x",
+        "assets/キャラ",
+        "assets/{asset}",
+        "a|b",
+        "a\nb",
+        "asset.",
+        "asset ",
+        "CON",
+        "assets/nUl",
+        "assets/COM1",
+        "Lpt9",
+        "a" * 256,
+    ],
+)
+def test_placement_rejects_invalid_folder(tmp_path: Path, folder: str) -> None:
+    path = tmp_path / "ruleset.toml"
+    path.write_text(VALID + f'[placement]\n{json.dumps(folder)} = ["blend"]\n', encoding="utf-8")
+    with pytest.raises(RulesetError) as error:
+        load_ruleset(path)
+    assert error.value.source == str(path)
+    assert error.value.location == f"placement.{folder}"
+    assert error.value.reason
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        '"blend"',
+        "1",
+        "true",
+        "{}",
+        "[]",
+        "[1]",
+        "[true]",
+        '["blend", 1]',
+        '["blend", "blend"]',
+        '[""]',
+        '["Blend"]',
+        '[".blend"]',
+        '["a_b"]',
+        '["a-b"]',
+        '["blénd"]',
+        '["a/b"]',
+        '["blend "]',
+        '["a\\nb"]',
+    ],
+)
+def test_placement_rejects_invalid_extensions(value: str) -> None:
+    with pytest.raises(RulesetError) as error:
+        parse_ruleset(VALID + f'[placement]\n"assets/characters" = {value}\n')
+    assert error.value.location == "placement.assets/characters"
+    assert error.value.reason
+
+
+@pytest.mark.parametrize("first, second", [("Assets", "assets"), ("assets/Hero", "assets/hero")])
+def test_placement_rejects_case_only_collisions(first: str, second: str) -> None:
+    with pytest.raises(RulesetError) as error:
+        parse_ruleset(VALID + f'[placement]\n"{first}" = ["blend"]\n"{second}" = ["hip"]\n')
+    assert error.value.location == f"placement.{second}"
+    assert "differ only in case" in error.value.reason
+    assert first in error.value.reason and second in error.value.reason
+
+
+@pytest.mark.parametrize("construction", ["parsed", "direct"])
+@pytest.mark.parametrize("operation", ["set", "delete", "clear", "extension", "replace"])
+def test_placement_rejects_mutation(construction: str, operation: str) -> None:
+    ruleset = parse_ruleset(VALID + '[placement]\nassets = ["blend"]\n')
+    if construction == "direct":
+        ruleset = Ruleset(
+            ruleset.name,
+            ruleset.version,
+            ruleset.tokens,
+            ruleset.templates,
+            placement={"assets": ("blend",)},
+        )
+    placement = ruleset.placement
+    assert isinstance(placement, FrozenDict)
+    assert placement["assets"] == ("blend",)
+    with pytest.raises((TypeError, AttributeError, FrozenInstanceError)):
+        if operation == "set":
+            setitem(cast(Any, placement), "other", ("hip",))
+        elif operation == "delete":
+            delitem(cast(Any, placement), "assets")
+        elif operation == "clear":
+            methodcaller("clear")(placement)
+        elif operation == "extension":
+            setitem(cast(Any, placement["assets"]), 0, "hip")
+        else:
+            cast(Any, ruleset).placement = {}
+    assert ruleset.placement == {"assets": ("blend",)}
+
+
+def test_ruleset_copies_and_freezes_placement() -> None:
+    parsed = parse_ruleset(VALID)
+    extensions = ["blend", "hip"]
+    placement = {"assets": extensions}
+    ruleset = Ruleset(
+        parsed.name,
+        parsed.version,
+        parsed.tokens,
+        parsed.templates,
+        placement=cast(Any, placement),
+    )
+    extensions.clear()
+    placement.clear()
+    assert ruleset.placement == {"assets": ("blend", "hip")}
+    assert isinstance(ruleset.placement, FrozenDict)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "folder, expected",
+    [
+        ("", None),
+        ("docs", None),
+        ("docs/assets", None),
+        ("assetsx", None),
+        ("assets", ("blend",)),
+        ("assets/props", ("blend",)),
+        ("assets/charactersx", ("blend",)),
+        ("assets/characters", ("hip",)),
+        ("assets/characters/hero", ("fbx",)),
+        ("assets/characters/hero/model", ("fbx",)),
+        ("assets/characters/herox", ("hip",)),
+        ("assets/characters/other/model", ("hip",)),
+    ],
+)
+def test_allowed_extensions_longest_segment_prefix(
+    reverse: bool, folder: str, expected: tuple[str, ...] | None
+) -> None:
+    entries = [
+        '"assets/characters" = ["hip"]',
+        '"assets" = ["blend"]',
+        '"assets/characters/hero" = ["fbx"]',
+    ]
+    if reverse:
+        entries.reverse()
+    ruleset = parse_ruleset(VALID + "[placement]\n" + "\n".join(entries))
+    assert ruleset.allowed_extensions(folder) == expected
 
 
 @pytest.mark.parametrize(

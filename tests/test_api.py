@@ -170,6 +170,33 @@ def test_public_api() -> None:
     assert pipeline_init.load is pipeline_init.api.load
 
 
+def test_load_exposes_bundled_placement(project_root: Path) -> None:
+    ruleset = pipeline_init.load(project_root).ruleset
+    assert ruleset.version == "0.3.0"
+    assert ruleset.placement["renders"] == ("png",)
+    assert ruleset.allowed_extensions("assets/characters/hero") == (
+        "blend",
+        "hip",
+        "fbx",
+        "usd",
+        "abc",
+    )
+    assert ruleset.allowed_extensions("docs") is None
+
+
+def test_load_exposes_custom_placement(tmp_path: Path, ruleset_path: Path) -> None:
+    ruleset_path.write_text(
+        ruleset_path.read_text(encoding="utf-8") + '[placement]\n"work/scenes" = ["hip"]\n',
+        encoding="utf-8",
+    )
+    target = tmp_path / "project"
+    init_project(target, "custom-project", str(ruleset_path), [])
+    ruleset = pipeline_init.load(target).ruleset
+    assert ruleset.placement == {"work/scenes": ("hip",)}
+    assert ruleset.allowed_extensions("work/scenes/shot") == ("hip",)
+    assert ruleset.allowed_extensions("work/scenesx") is None
+
+
 @pytest.mark.parametrize(
     "field", ["settings", "dcc", "tools", "tool-table", "nested-table", "nested-list", "templates"]
 )

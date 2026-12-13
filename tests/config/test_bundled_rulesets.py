@@ -17,7 +17,7 @@ from pipeline_init.config.rulesets import (
 def test_load_bundled_ruleset(name: str) -> None:
     ruleset: Ruleset = load_bundled_ruleset(name)
     assert ruleset.name == name
-    assert ruleset.version == "0.2.0"
+    assert ruleset.version == ("0.3.0" if name == "game-ue" else "0.2.0")
 
 
 def test_bundled_templates() -> None:
@@ -95,3 +95,21 @@ def test_resolve_ruleset(tmp_path: Path) -> None:
 )
 def test_bundled_folders(name: str, folders: tuple[str, ...]) -> None:
     assert load_bundled_ruleset(name).folders == folders
+
+
+def test_bundled_placement() -> None:
+    ruleset = load_bundled_ruleset("game-ue")
+    asset_extensions = ("blend", "hip", "fbx", "usd", "abc")
+    assert ruleset.placement == {
+        "assets/characters": asset_extensions,
+        "assets/props": asset_extensions,
+        "assets/environments": asset_extensions,
+        "source": ("blend", "hip"),
+        "exports": ("fbx", "usd", "abc"),
+        "renders": ("png",),
+    }
+    for folder, extensions in ruleset.placement.items():
+        assert ruleset.allowed_extensions(folder) == extensions
+        assert ruleset.allowed_extensions(f"{folder}/nested") == extensions
+    assert ruleset.allowed_extensions("docs") is None
+    assert load_bundled_ruleset("generic").placement == {}
