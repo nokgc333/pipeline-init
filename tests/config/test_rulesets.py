@@ -1,3 +1,4 @@
+from operator import delitem, methodcaller, setitem
 from pathlib import Path
 
 import pytest
@@ -209,3 +210,28 @@ def test_path_safe_ruleset_load(tmp_path: Path, toml_text: str, location: str, r
     assert error.value.source == str(path)
     assert error.value.location == location
     assert location in str(error.value)
+
+
+@pytest.mark.parametrize("construction", ["parsed", "direct"])
+@pytest.mark.parametrize("operation", ["set", "delete", "clear"])
+def test_templates_reject_mutation(construction: str, operation: str) -> None:
+    ruleset = parse_ruleset(VALID)
+    if construction == "direct":
+        ruleset = Ruleset(ruleset.name, ruleset.version, ruleset.tokens, dict(ruleset.templates))
+    before = dict(ruleset.templates)
+    with pytest.raises((TypeError, AttributeError)):
+        if operation == "set":
+            setitem(ruleset.templates, "other", ruleset.templates["file"])
+        elif operation == "delete":
+            delitem(ruleset.templates, "file")
+        else:
+            methodcaller("clear")(ruleset.templates)
+    assert ruleset.templates == before
+
+
+def test_ruleset_copies_templates() -> None:
+    parsed = parse_ruleset(VALID)
+    templates = dict(parsed.templates)
+    ruleset = Ruleset(parsed.name, parsed.version, parsed.tokens, templates)
+    templates.clear()
+    assert ruleset.templates == parsed.templates

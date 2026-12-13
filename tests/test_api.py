@@ -1,4 +1,5 @@
 from dataclasses import FrozenInstanceError
+from operator import getitem, setitem
 from pathlib import Path
 
 import pytest
@@ -121,6 +122,36 @@ def test_public_api() -> None:
     assert pipeline_init.NameMismatchError is NameMismatchError
     assert pipeline_init.Project is Project
     assert pipeline_init.load is pipeline_init.api.load
+
+
+@pytest.mark.parametrize(
+    "field", ["settings", "dcc", "tools", "tool-table", "nested-table", "nested-list", "templates"]
+)
+def test_loaded_config_rejects_mutation(project_root: Path, field: str) -> None:
+    path = project_root / "pipeline.toml"
+    path.write_text(
+        path.read_text(encoding="utf-8") + "[dcc.houdini.options]\nlevels = [[1, 2]]\n"
+        '[tool.checker]\nfail_on = "error"\n'
+        "[tool.checker.options]\nlevels = [[1, 2]]\n",
+        encoding="utf-8",
+    )
+    project = pipeline_init.load(project_root)
+    options = project.config.tools["checker"]["options"]
+    levels = getitem(options, "levels")
+    targets: dict[str, tuple[object, object]] = {
+        "settings": (project.dcc("houdini").settings, "options"),
+        "dcc": (project.config.dcc, "houdini"),
+        "tools": (project.config.tools, "checker"),
+        "tool-table": (project.config.tools["checker"], "fail_on"),
+        "nested-table": (options, "levels"),
+        "nested-list": (levels[0], 0),
+        "templates": (project.ruleset.templates, "file"),
+    }
+    target, key = targets[field]
+    before = repr(project)
+    with pytest.raises((TypeError, AttributeError)):
+        setitem(target, key, None)
+    assert repr(project) == before
 
 
 @pytest.mark.parametrize(

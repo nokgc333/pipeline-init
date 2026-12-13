@@ -1,4 +1,5 @@
 import warnings
+from operator import delitem, getitem, methodcaller, setitem
 from pathlib import Path
 
 import pytest
@@ -123,3 +124,75 @@ def test_invalid_config(toml_text: str, location: str, reason_keyword: str) -> N
     assert str(error.value).startswith("<string>: ")
     if reason_keyword == "major":
         assert "1.x" in str(error.value)
+
+
+@pytest.mark.parametrize("construction", ["parsed", "direct"])
+@pytest.mark.parametrize("operation", ["set", "delete", "clear"])
+@pytest.mark.parametrize("field", ["settings", "dcc", "tools", "tool-table", "nested-table"])
+def test_config_mapping_mutations_rejected(construction: str, operation: str, field: str) -> None:
+    config = parse_config(
+        VALID + '[dcc.houdini.options]\nquality = "high"\n'
+        '[tool.scene-checker.options]\nquality = "high"\n'
+    )
+    if construction == "direct":
+        config = ProjectConfig(
+            "1.0",
+            "sample-game",
+            "game-ue",
+            "1.0.0",
+            {"houdini": DccConfig("houdini", True, {"options": {"quality": "high"}})},
+            {"scene-checker": {"fail_on": "error", "options": {"quality": "high"}}},
+        )
+    targets = {
+        "settings": (config.dcc["houdini"].settings, "options"),
+        "dcc": (config.dcc, "houdini"),
+        "tools": (config.tools, "scene-checker"),
+        "tool-table": (config.tools["scene-checker"], "fail_on"),
+        "nested-table": (config.tools["scene-checker"]["options"], "quality"),
+    }
+    target, key = targets[field]
+    before = repr(config)
+    with pytest.raises((TypeError, AttributeError)):
+        if operation == "set":
+            setitem(target, key, None)
+        elif operation == "delete":
+            delitem(target, key)
+        else:
+            methodcaller("clear")(target)
+    assert repr(config) == before
+
+
+@pytest.mark.parametrize("field", ["settings", "tools"])
+@pytest.mark.parametrize("operation", ["set", "append"])
+def test_config_nested_lists_reject_mutation(field: str, operation: str) -> None:
+    config = parse_config(
+        VALID + "[dcc.houdini.options]\nlevels = [[1, 2]]\n"
+        "[tool.scene-checker.options]\nlevels = [[1, 2]]\n"
+    )
+    table = config.dcc["houdini"].settings if field == "settings" else config.tools["scene-checker"]
+    nested = getitem(table["options"], "levels")
+    inner = nested[0]
+    before = repr(config)
+    with pytest.raises((TypeError, AttributeError)):
+        if operation == "set":
+            setitem(inner, 0, 9)
+        else:
+            methodcaller("append", 9)(inner)
+    assert repr(config) == before
+    assert nested == ((1, 2),)
+
+
+def test_direct_config_copies_input_containers() -> None:
+    levels = [1, 2]
+    settings: dict[str, object] = {"levels": levels}
+    dcc = {"houdini": DccConfig("houdini", True, settings)}
+    options: dict[str, object] = {"levels": levels}
+    tools = {"checker": options}
+    config = ProjectConfig("1.0", "sample-game", "game-ue", "1.0.0", dcc, tools)
+    levels.append(3)
+    settings.clear()
+    options.clear()
+    dcc.clear()
+    tools.clear()
+    assert config.dcc["houdini"].settings == {"levels": (1, 2)}
+    assert config.tools == {"checker": {"levels": (1, 2)}}
