@@ -1,0 +1,128 @@
+"""Check source imports statically, including imports inside functions."""
+
+import ast
+from importlib.util import resolve_name
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1] / "src"
+CORE = {"config", "frozen", "errors", "rollback", "schemas", "output"}
+APPLICATION = {"init", "api"}
+ENTRY = {"cli", "__main__"}
+FORBIDDEN = {"hou", "bpy", "unreal", "maya", "pymel", "pxr", "git", "pygit2", "P4"}
+
+
+def _layer(module: str) -> str:
+    parts = module.split(".")
+    name = parts[1] if len(parts) > 1 else ""
+    if name in CORE:
+        return "core"
+    if name in APPLICATION:
+        return "application"
+    if name in ENTRY or module == "pipeline_init":
+        return "entry"
+    return "other"
+
+
+def _violations(source: str, path: Path) -> list[str]:
+    parts = path.with_suffix("").parts
+    package_init = parts[-1] == "__init__"
+    module = ".".join(parts[:-1] if package_init else parts)
+    package = module if package_init else module.rpartition(".")[0]
+    violations: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        targets: list[str] = []
+        if isinstance(node, ast.Import):
+            targets = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                base = resolve_name("." * node.level + base, package)
+            targets = [
+                base if alias.name == "*" else f"{base}.{alias.name}" for alias in node.names
+            ]
+        else:
+            continue
+        rules: set[str] = set()
+        for target in targets:
+            if target.split(".")[0] in FORBIDDEN:
+                rules.add("DCC/version-control import forbidden")
+            if (
+                (target == "pipeline_init.adapters" or target.startswith("pipeline_init.adapters."))
+                and module != "pipeline_init.adapters"
+                and not module.startswith("pipeline_init.adapters.")
+            ):
+                rules.add("adapters import forbidden outside adapters")
+            if target != "pipeline_init" and not target.startswith("pipeline_init."):
+                continue
+            if _layer(module) == "core" and _layer(target) in {"application", "entry"}:
+                rules.add("core imports application/entry")
+            if _layer(module) == "application" and _layer(target) == "entry":
+                rules.add("application imports entry")
+            if (
+                module == "pipeline_init"
+                and target != "pipeline_init.api"
+                and not target.startswith("pipeline_init.api.")
+            ):
+                rules.add("package __init__ imports only api")
+        violations.extend(f"{path}:{node.lineno}: {rule}" for rule in sorted(rules))
+    return violations
+
+
+def test_source_layers() -> None:
+    """Report every violation across all source modules without executing imports."""
+    violations = [
+        violation
+        for path in sorted((ROOT / "pipeline_init").rglob("*.py"))
+        for violation in _violations(path.read_text(encoding="utf-8"), path.relative_to(ROOT))
+    ]
+    assert not violations, "\n".join(violations)
+
+
+@pytest.mark.parametrize(
+    ("module", "source", "rule"),
+    [
+        ("config/check.py", "import pipeline_init.cli", "core imports application/entry"),
+        ("config/check.py", "from .. import cli", "core imports application/entry"),
+        ("config/__init__.py", "from ..api import load", "core imports application/entry"),
+        ("api.py", "from .cli import main", "application imports entry"),
+        ("api.py", "from . import __main__", "application imports entry"),
+        ("cli.py", "from .adapters import dcc", "adapters import forbidden outside adapters"),
+        ("__init__.py", "from .config.names import NameRule", "package __init__ imports only api"),
+        *[
+            ("adapters/dcc.py", f"import {name}.child", "DCC/version-control import forbidden")
+            for name in sorted(FORBIDDEN)
+        ],
+    ],
+)
+def test_checker_rejects(module: str, source: str, rule: str) -> None:
+    """Synthetic violations prove that absolute and relative imports are checked."""
+    path = Path("pipeline_init") / module
+    assert f"{path}:1: {rule}" in _violations(source, path)
+
+
+def test_checker_collects_all_violations() -> None:
+    """Keep violations from nested scopes and subsequent imports in the report."""
+    path = Path("pipeline_init/config/check.py")
+    found = _violations("import hou\ndef check():\n    from ..cli import main\n", path)
+    assert found == [
+        f"{path}:1: DCC/version-control import forbidden",
+        f"{path}:3: core imports application/entry",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("module", "source"),
+    [
+        ("__init__.py", "from .api import Project, load"),
+        ("api.py", "from .config.project import load"),
+        ("cli.py", "from .api import load"),
+        ("config/check.py", "from ..errors import PipelineInitError"),
+        ("adapters/dcc.py", "from . import helper"),
+        ("output.py", "import pathlib\ntext = 'import hou'"),
+    ],
+)
+def test_checker_allows(module: str, source: str) -> None:
+    """Allow dependencies in the intended direction and adapter-internal imports."""
+    assert _violations(source, Path("pipeline_init") / module) == []

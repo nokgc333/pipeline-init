@@ -757,3 +757,21 @@ def test_exclude_matching_stays_fast_on_long_paths() -> None:
     assert ruleset.is_excluded("x")
     assert not ruleset.is_excluded("q/y")
     assert ruleset.is_excluded("q/w/y")
+
+
+@pytest.mark.parametrize("index", range(3))
+@pytest.mark.parametrize("digits", [9, 10, 4301])
+def test_ruleset_version_component_digit_limit(index: int, digits: int) -> None:
+    """Validate every semantic-version component before integer comparisons occur."""
+    parts = ["1", "0", "0"]
+    parts[index] = parts[index].zfill(digits)
+    version = ".".join(parts)
+    text = VALID.replace('version = "1.0.0"', f'version = "{version}"')
+    if digits == 9:
+        assert parse_ruleset(text).version == version
+    else:
+        with pytest.raises(RulesetError) as error:
+            parse_ruleset(text, "rules.toml")
+        assert error.value.source == "rules.toml"
+        assert error.value.location == "ruleset.version"
+        assert error.value.reason == "expected semantic version (at most 9 digits per number)"

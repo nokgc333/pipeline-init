@@ -227,3 +227,33 @@ def test_invalid_ruleset_file(value: str) -> None:
 
 def test_direct_config_defaults_ruleset_file() -> None:
     assert ProjectConfig("1.0", "sample", "generic", "1.0.0", {}, {}).ruleset_file is None
+
+
+@pytest.mark.parametrize(
+    ("field", "original", "index"),
+    [
+        ("schema_version", "1.0", 0),
+        ("schema_version", "1.0", 1),
+        ("ruleset_version", "1.0.0", 0),
+        ("ruleset_version", "1.0.0", 1),
+        ("ruleset_version", "1.0.0", 2),
+    ],
+)
+@pytest.mark.parametrize("digits", [9, 10, 4301])
+def test_version_component_digit_limit(field: str, original: str, index: int, digits: int) -> None:
+    """Preserve nine-digit leading zeros and reject longer components at load time."""
+    parts = original.split(".")
+    parts[index] = parts[index].zfill(digits)
+    version = ".".join(parts)
+    text = VALID.replace(f'{field} = "{original}"', f'{field} = "{version}"')
+    if digits == 9:
+        config = parse_config(text)
+        assert getattr(config, field) == version
+    else:
+        with pytest.raises(ConfigError) as error:
+            parse_config(text, "project.toml")
+        assert error.value.source == "project.toml"
+        table = "pipeline" if field == "schema_version" else "project"
+        assert error.value.location == f"{table}.{field}"
+        expected = "MAJOR.MINOR" if field == "schema_version" else "semantic version"
+        assert error.value.reason == f"expected {expected} (at most 9 digits per number)"

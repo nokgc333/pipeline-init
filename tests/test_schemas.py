@@ -323,3 +323,37 @@ def test_valid_ruleset_edges(text: str) -> None:
     """Avoid imposing restrictions absent from the ruleset parser."""
     parse_ruleset(text)
     Draft202012Validator(_load_schema("ruleset")).validate(tomllib.loads(text))
+
+
+@pytest.mark.parametrize(
+    ("schema", "text", "field", "original", "index"),
+    [("project", PROJECT, "schema_version", "1.0", index) for index in range(2)]
+    + [("project", PROJECT, "ruleset_version", "0.3.0", index) for index in range(3)]
+    + [("ruleset", RULESET, "version", "1.0.0", index) for index in range(3)],
+)
+@pytest.mark.parametrize("digits", [9, 10])
+def test_version_digit_schema_agreement(
+    schema: str, text: str, field: str, original: str, index: int, digits: int
+) -> None:
+    """Both schemas and loaders accept nine digits and reject ten in every component."""
+    parts = original.split(".")
+    parts[index] = parts[index].zfill(digits)
+    version = ".".join(parts)
+    text = text.replace(f'{field} = "{original}"', f'{field} = "{version}"')
+    validator = Draft202012Validator(_load_schema(schema))
+    document = tomllib.loads(text)
+    if digits == 9:
+        validator.validate(document)
+        if schema == "project":
+            parse_config(text)
+        else:
+            parse_ruleset(text)
+    else:
+        with pytest.raises(ValidationError):
+            validator.validate(document)
+        if schema == "project":
+            with pytest.raises(ConfigError):
+                parse_config(text)
+        else:
+            with pytest.raises(RulesetError):
+                parse_ruleset(text)
