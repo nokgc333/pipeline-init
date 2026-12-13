@@ -14,6 +14,7 @@ from pipeline_init.config.project import (
 from pipeline_init.config.rulesets import Ruleset, resolve_project_ruleset, resolve_ruleset
 from pipeline_init.errors import ConflictError
 from pipeline_init.output import CommandResult
+from pipeline_init.rollback import CreatedPaths
 
 _FOLDER_CONFLICT = "exists and is not a directory; nothing was written"
 _FOLDER_ESCAPE = "resolves outside the project; nothing was written"
@@ -49,10 +50,10 @@ def render_config(name: str, ruleset: Ruleset, dccs: Sequence[str]) -> str:
     return text + "".join(f"\n[dcc.{dcc}]\nenabled = true\n" for dcc in dict.fromkeys(dccs))
 
 
-def _create_folders(target: Path, folders: list[Path]) -> None:
+def _create_folders(target: Path, folders: list[Path], paths: CreatedPaths) -> None:
     for folder in folders:
         try:
-            folder.mkdir(parents=True, exist_ok=True)
+            paths.mkdir(folder)
         except FileExistsError as error:
             raise ConflictError(
                 str(folder), folder.relative_to(target).as_posix(), _FOLDER_CONFLICT
@@ -70,7 +71,8 @@ def add_missing_folders(
     resolved = resolve_project_ruleset(ruleset, project.ruleset, str(config))
     folders = _plan_folders(target, resolved.folders)
     if not dry_run:
-        _create_folders(target, folders)
+        with CreatedPaths() as paths:
+            _create_folders(target, folders, paths)
     created = list(map(str, folders))
     action = "would create" if dry_run else "created"
     return CommandResult(
@@ -103,13 +105,14 @@ def init_project(
     created.extend(map(str, folders))
     created.append(str(config))
     if not dry_run:
-        target.mkdir(parents=True, exist_ok=True)
-        _create_folders(target, folders)
-        try:
-            with config.open("x", encoding="utf-8", newline="\n") as stream:
-                stream.write(text)
-        except FileExistsError as error:
-            raise conflict from error
+        with CreatedPaths() as paths:
+            paths.mkdir(target)
+            _create_folders(target, folders, paths)
+            try:
+                with paths.create_file(config) as stream:
+                    stream.write(text)
+            except FileExistsError as error:
+                raise conflict from error
     action = "would create" if dry_run else "created"
     return CommandResult(
         0,

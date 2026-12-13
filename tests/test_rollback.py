@@ -98,3 +98,14 @@ def test_rollback_reports_errors_and_continues(
     assert created_paths.rollback() == [blocked]
     assert blocked.exists()
     assert not (tmp_path / "removable").exists()
+
+
+def test_rollback_accepts_already_removed_paths(tmp_path: Path, created_paths: Any) -> None:
+    directory = tmp_path / "directory"
+    file = directory / "file.txt"
+    created_paths.mkdir(directory)
+    with created_paths.create_file(file) as stream:
+        stream.write("temporary")
+    file.unlink()
+    directory.rmdir()
+    assert created_paths.rollback() == []

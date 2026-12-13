@@ -45,12 +45,13 @@ def test_folder_failure_rolls_back(
         mkdir(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "mkdir", fail_docs)
-    with pytest.raises(error_type, match=r"^folder creation interrupted$") as error:
+    with pytest.raises(error_type) as error:
         if operation == "add-missing":
             add_missing_folders(target, str(layout_ruleset_path))
         else:
             init_project(target, "sample-game", str(layout_ruleset_path), [])
     assert error.value is failure
+    assert str(error.value) == "folder creation interrupted"
     if foreign_content:
         assert foreign.read_bytes() == b"foreign"
         notes = getattr(error.value, "__notes__", [])
