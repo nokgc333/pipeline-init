@@ -11,6 +11,13 @@ CORE = {"config", "frozen", "errors", "rollback", "schemas", "output"}
 APPLICATION = {"init", "api"}
 ENTRY = {"cli", "__main__"}
 FORBIDDEN = {"hou", "bpy", "unreal", "maya", "pymel", "pxr", "git", "pygit2", "P4"}
+# Reserved for the beta adapters; it has its own rule below.
+RESERVED = {"adapters"}
+SUBMODULES = {
+    path.stem if path.is_file() else path.name
+    for path in (ROOT / "pipeline_init").iterdir()
+    if (path.suffix == ".py" and path.stem != "__init__") or (path / "__init__.py").is_file()
+}
 
 
 def _layer(module: str) -> str:
@@ -20,7 +27,9 @@ def _layer(module: str) -> str:
         return "core"
     if name in APPLICATION:
         return "application"
-    if name in ENTRY or module == "pipeline_init":
+    # A name that is not a submodule, as in "from pipeline_init import Project",
+    # is an attribute of the package __init__, which belongs to the entry layer.
+    if name in ENTRY or module == "pipeline_init" or name not in SUBMODULES | RESERVED:
         return "entry"
     return "other"
 
@@ -85,6 +94,8 @@ def test_source_layers() -> None:
     [
         ("config/check.py", "import pipeline_init.cli", "core imports application/entry"),
         ("config/check.py", "from .. import cli", "core imports application/entry"),
+        ("config/check.py", "from pipeline_init import Project", "core imports application/entry"),
+        ("init.py", "from . import load", "application imports entry"),
         ("config/__init__.py", "from ..api import load", "core imports application/entry"),
         ("api.py", "from .cli import main", "application imports entry"),
         ("api.py", "from . import __main__", "application imports entry"),
@@ -126,3 +137,8 @@ def test_checker_collects_all_violations() -> None:
 def test_checker_allows(module: str, source: str) -> None:
     """Allow dependencies in the intended direction and adapter-internal imports."""
     assert _violations(source, Path("pipeline_init") / module) == []
+
+
+def test_every_module_has_a_layer() -> None:
+    """A new top-level module must be placed in a layer, or it would never be checked."""
+    assert SUBMODULES - RESERVED <= CORE | APPLICATION | ENTRY
