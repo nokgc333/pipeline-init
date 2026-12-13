@@ -214,3 +214,34 @@ def test_path_safe_custom_ruleset_format(tmp_path: Path, ruleset_path: Path) -> 
     assert project.format(asset="ok") == "ok"
     with pytest.raises(NameMismatchError, match="contains a path separator"):
         project.format(asset="../x")
+
+
+@pytest.mark.parametrize("method", ["format", "parse"])
+@pytest.mark.parametrize(
+    "value, reason",
+    [
+        ("C:", "contains a character not allowed on Windows"),
+        ("NUL.txt", "is a reserved name on Windows"),
+        ("asset.", "ends with a dot or space"),
+        ("asset ", "ends with a dot or space"),
+        ("a" * 256, "path segment is longer than 255 bytes"),
+        ("é" * 128, "path segment is longer than 255 bytes"),
+    ],
+)
+def test_windows_safe_public_api(
+    tmp_path: Path, ruleset_path: Path, method: str, value: str, reason: str
+) -> None:
+    ruleset_path.write_text(
+        ruleset_path.read_text(encoding="utf-8").replace(
+            'kind = "name"', 'kind = "name"\npattern = ".+"'
+        ),
+        encoding="utf-8",
+    )
+    target = tmp_path / "project"
+    init_project(target, "custom-project", str(ruleset_path), [])
+    project = pipeline_init.load(target, ruleset=str(ruleset_path))
+    with pytest.raises(NameMismatchError, match=reason):
+        if method == "format":
+            project.format(asset=value)
+        else:
+            project.parse(value)

@@ -1,7 +1,10 @@
+import re
 from dataclasses import FrozenInstanceError
+from unittest.mock import Mock
 
 import pytest
 
+from pipeline_init.config import tokens
 from pipeline_init.config.tokens import (
     DEFAULT_NAME_PATTERN,
     Token,
@@ -219,3 +222,74 @@ def test_path_safe_name_matches(value: str, expected: bool) -> None:
 )
 def test_path_safe_path_reason(path: str, reason: str | None) -> None:
     assert unsafe_path_reason(path) == reason
+
+
+WINDOWS_UNSAFE_VALUES = [
+    *[
+        (f"a{char}b", f"contains a character not allowed on Windows: {char!r}")
+        for char in ':<>"|?*' + "".join(map(chr, range(32)))
+    ],
+    *[
+        (name, "is a reserved name on Windows")
+        for stem in (
+            "CON",
+            "PRN",
+            "AUX",
+            "NUL",
+            *(f"{prefix}{digit}" for prefix in ("COM", "LPT") for digit in range(1, 10)),
+        )
+        for name in (stem.lower(), f"{stem}.txt", f"{stem.title()}.hip.bak")
+    ],
+    ("asset.", "ends with a dot or space"),
+    ("asset ", "ends with a dot or space"),
+    ("a" * 256, "path segment is longer than 255 bytes"),
+    ("é" * 128, "path segment is longer than 255 bytes"),
+]
+
+
+def test_name_byte_limit_constants() -> None:
+    assert getattr(tokens, "MAX_SEGMENT_BYTES", None) == 255
+    assert getattr(tokens, "MAX_PATH_BYTES", None) == 4096
+
+
+@pytest.mark.parametrize("value, reason", WINDOWS_UNSAFE_VALUES)
+def test_windows_unsafe_value(value: str, reason: str) -> None:
+    assert unsafe_value_reason(value) == reason
+
+
+@pytest.mark.parametrize("value, reason", WINDOWS_UNSAFE_VALUES)
+@pytest.mark.parametrize("position", ["{}", "{}/safe", "safe/{}", "safe/{}/end"])
+def test_windows_unsafe_path_segment(value: str, reason: str, position: str) -> None:
+    assert unsafe_path_reason(position.format(value)) == reason
+
+
+@pytest.mark.parametrize("value, reason", WINDOWS_UNSAFE_VALUES)
+def test_windows_unsafe_token_matches(value: str, reason: str) -> None:
+    assert not Token("asset", TokenKind.NAME, pattern="[\\s\\S]+").matches(value)
+
+
+@pytest.mark.parametrize(
+    "value", ["console", "nul_x", "com10", "lpt0", "prn_x.txt", "a" * 255, "é" * 127 + "a"]
+)
+def test_windows_safe_value(value: str) -> None:
+    assert unsafe_value_reason(value) is None
+    assert unsafe_path_reason(f"safe/{value}/end") is None
+    assert Token("asset", TokenKind.NAME, pattern=".+").matches(value)
+
+
+@pytest.mark.parametrize("extra, reason", [(0, None), (1, "is longer than 4096 bytes")])
+@pytest.mark.parametrize("segment", ["a" * 255, "é" * 127 + "a"])
+def test_path_total_byte_limit(extra: int, reason: str | None, segment: str) -> None:
+    path = "/".join([segment] * 15 + [segment[:-1], "b" * (1 + extra)])
+    assert len(path.encode("utf-8")) == 4096 + extra
+    assert unsafe_path_reason(path) == reason
+
+
+@pytest.mark.parametrize("value", ["a" * 256, "é" * 128])
+def test_token_length_checked_before_regex(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    token = Token("asset", TokenKind.NAME, pattern=".+")
+    fullmatch = Mock(wraps=re.fullmatch)
+    monkeypatch.setattr(re, "fullmatch", fullmatch)
+    result = token.matches(value)
+    fullmatch.assert_not_called()
+    assert result is False

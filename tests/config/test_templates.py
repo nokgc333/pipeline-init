@@ -128,3 +128,42 @@ def test_path_safe_template_allows_folder() -> None:
     template: Template = parse_template("assets/{asset_type}/{asset}")
     assert template.parts == (Literal("assets/"), Field("asset_type"), Literal("/"), Field("asset"))
     assert template.field_names == ("asset_type", "asset")
+
+
+@pytest.mark.parametrize("char", ':<>"|?*' + "".join(map(chr, range(32))))
+@pytest.mark.parametrize("prefix, suffix", [("pre", "{asset}"), ("{asset}/é", "/end")])
+def test_windows_unsafe_template_character(char: str, prefix: str, suffix: str) -> None:
+    source = prefix + char + suffix
+    reason = f"contains a character not allowed on Windows: {char!r}"
+    with pytest.raises(TemplateError) as error:
+        parse_template(source)
+    assert error.value.column == len(prefix) + 1
+    assert str(error.value) == f"{source!r}: column {len(prefix) + 1}: {reason}"
+
+
+@pytest.mark.parametrize(
+    "segment, reason",
+    [
+        ("con", "is a reserved name on Windows"),
+        ("NUL.txt", "is a reserved name on Windows"),
+        ("cOm1.hip", "is a reserved name on Windows"),
+        ("Lpt9", "is a reserved name on Windows"),
+        ("asset.", "ends with a dot or space"),
+        ("asset ", "ends with a dot or space"),
+    ],
+)
+@pytest.mark.parametrize("prefix, suffix", [("", ""), ("é/{asset}/", "/end")])
+def test_windows_unsafe_literal_segment(
+    segment: str, reason: str, prefix: str, suffix: str
+) -> None:
+    source = prefix + segment + suffix
+    with pytest.raises(TemplateError, match=reason) as error:
+        parse_template(source)
+    assert len(prefix) + 1 <= error.value.column <= len(prefix) + len(segment)
+
+
+@pytest.mark.parametrize(
+    "source", ["console/nul_x/com10.txt", "con{asset}", "{asset}.", "{asset} ", "NUL.{ext}"]
+)
+def test_windows_template_defers_segments_with_fields(source: str) -> None:
+    assert parse_template(source).source == source

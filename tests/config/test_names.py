@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 import pytest
 
 from pipeline_init.config.names import NameMismatchError, NameRule, NameRuleError
@@ -197,3 +199,92 @@ def test_path_safe_folder_round_trip() -> None:
     values: dict[str, str] = {"asset_type": "prop", "asset": "chair"}
     assert rule.format(values) == "assets/prop/chair"
     assert rule.parse("assets/prop/chair") == values
+
+
+@pytest.mark.parametrize("method", ["format", "parse"])
+@pytest.mark.parametrize(
+    "value, reason",
+    [
+        ("C:", "contains a character not allowed on Windows"),
+        ("file:stream", "contains a character not allowed on Windows"),
+        ("NUL.txt", "is a reserved name on Windows"),
+        ("cOm1.hip", "is a reserved name on Windows"),
+        ("asset.", "ends with a dot or space"),
+        ("asset ", "ends with a dot or space"),
+        ("é" * 128, "path segment is longer than 255 bytes"),
+    ],
+)
+def test_windows_unsafe_token_in_name(method: str, value: str, reason: str) -> None:
+    rule = NameRule.build(
+        parse_template("x{asset}y"), (Token("asset", TokenKind.NAME, pattern=".+"),)
+    )
+    with pytest.raises(NameMismatchError, match=reason):
+        if method == "format":
+            rule.format({"asset": value})
+        else:
+            rule.parse(f"x{value}y")
+
+
+@pytest.mark.parametrize("method", ["format", "parse"])
+@pytest.mark.parametrize(
+    "source, value, name, reason",
+    [
+        ("co{a}", "n", "con", "is a reserved name on Windows"),
+        ("N{a}.txt", "UL", "NUL.txt", "is a reserved name on Windows"),
+        ("{a}.", "safe", "safe.", "ends with a dot or space"),
+        ("{a} ", "safe", "safe ", "ends with a dot or space"),
+        ("x{a}", "a" * 255, "x" + "a" * 255, "path segment is longer than 255 bytes"),
+    ],
+)
+def test_windows_unsafe_assembled_segment(
+    method: str, source: str, value: str, name: str, reason: str
+) -> None:
+    rule = NameRule.build(
+        parse_template(f"safe/{source}/end"), (Token("a", TokenKind.NAME, pattern=".+"),)
+    )
+    with pytest.raises(NameMismatchError) as error:
+        if method == "format":
+            rule.format({"a": value})
+        else:
+            rule.parse(f"safe/{name}/end")
+    assert str(error.value) == f"invalid name: {'safe/' + name + '/end'!r} ({reason})"
+
+
+@pytest.mark.parametrize(
+    "value", ["a" * 256, "é" * 128, "/".join(["a" * 255] * 15 + ["a" * 254, "bb"])]
+)
+def test_parse_length_checked_before_regex(value: str) -> None:
+    rule = NameRule.build(parse_template("{asset}"), (Token("asset", TokenKind.NAME),))
+    fullmatch = Mock(side_effect=AssertionError("regex called before length rejection"))
+    pattern = Mock(fullmatch=fullmatch)
+    object.__setattr__(rule, "pattern", pattern)
+    with pytest.raises(NameMismatchError, match="longer than"):
+        rule.parse(value)
+    fullmatch.assert_not_called()
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+@pytest.mark.parametrize("segment", ["a" * 255, "é" * 127 + "a"])
+def test_name_total_byte_limit(extra: int, segment: str) -> None:
+    prefix = "/".join([segment] * 15 + [segment[:-1]])
+    rule = NameRule.build(parse_template(prefix + "/{asset}"), (Token("asset", TokenKind.NAME),))
+    value = "b" * (1 + extra)
+    name = prefix + "/" + value
+    assert len(name.encode("utf-8")) == 4096 + extra
+    if extra:
+        with pytest.raises(NameMismatchError, match="is longer than 4096 bytes"):
+            rule.format({"asset": value})
+        with pytest.raises(NameMismatchError, match="is longer than 4096 bytes"):
+            rule.parse(name)
+    else:
+        assert rule.format({"asset": value}) == name
+        assert rule.parse(name) == {"asset": value}
+
+
+@pytest.mark.parametrize("value", ["a" * 255, "é" * 127 + "a", "console", "nul_x", "com10"])
+def test_windows_safe_name_round_trip(value: str) -> None:
+    rule = NameRule.build(
+        parse_template("safe/{asset}"), (Token("asset", TokenKind.NAME, pattern=".+"),)
+    )
+    assert rule.format({"asset": value}) == f"safe/{value}"
+    assert rule.parse(f"safe/{value}") == {"asset": value}
