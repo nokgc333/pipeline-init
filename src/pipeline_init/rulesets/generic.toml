@@ -1,7 +1,9 @@
 # General naming rules for versioned asset files.
+exclude = ["**/backup/**", "*.blend1"]
+
 [ruleset]
 name = "generic"
-version = "0.2.0"
+version = "0.3.0"
 
 [layout]
 folders = ["assets", "exports", "docs"]

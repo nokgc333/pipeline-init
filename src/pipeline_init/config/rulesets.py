@@ -33,16 +33,26 @@ class Ruleset:
     templates: Mapping[str, NameRule]
     folders: tuple[str, ...] = ()
     placement: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    exclude: tuple[str, ...] = ()
+    _exclude_patterns: tuple[re.Pattern[str], ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "tokens", tuple(self.tokens))
         object.__setattr__(self, "templates", FrozenDict(self.templates))
         object.__setattr__(self, "folders", tuple(self.folders))
+        object.__setattr__(self, "exclude", tuple(self.exclude))
+        object.__setattr__(
+            self, "_exclude_patterns", tuple(_compile_exclude(pattern) for pattern in self.exclude)
+        )
         object.__setattr__(
             self,
             "placement",
             FrozenDict({key: tuple(value) for key, value in self.placement.items()}),
         )
+
+    def is_excluded(self, path: str) -> bool:
+        """Return True if any pattern matches a project-relative POSIX file or folder path."""
+        return any(pattern.fullmatch("/" + path) is not None for pattern in self._exclude_patterns)
 
     def allowed_extensions(self, folder: str) -> tuple[str, ...] | None:
         """Return the extensions allowed in a project-relative POSIX folder, or None if free.
@@ -55,6 +65,56 @@ class Ruleset:
                 return extensions
             folder = folder.rpartition("/")[0]
         return None
+
+
+def _compile_exclude(pattern: str) -> re.Pattern[str]:
+    """Use a leading slash on patterns and paths to give every segment the same boundary."""
+    expression = "(?:/[^/]+)*" if "/" not in pattern else ""
+    for segment in pattern.split("/"):
+        if segment == "**":
+            expression += "(?:/[^/]+)*"
+        else:
+            expression += "/" + re.escape(segment).replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
+    return re.compile(expression)
+
+
+def _read_exclude(data: object, source: str) -> tuple[str, ...]:
+    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
+        raise RulesetError(source, "exclude", "expected array of strings")
+    seen: set[str] = set()
+    for index, pattern in enumerate(data):
+        segments = pattern.split("/")
+        reason = None
+        if not pattern:
+            reason = "empty pattern"
+        elif pattern.startswith("/"):
+            reason = "leading / is not allowed"
+        elif "\\" in pattern:
+            reason = "backslash is not allowed"
+        elif "" in segments:
+            reason = "empty segment"
+        elif any(segment in {".", ".."} for segment in segments):
+            reason = ". and .. segments are not allowed"
+        elif any("**" in segment and segment != "**" for segment in segments):
+            reason = "** must be a whole segment"
+        elif pattern in seen:
+            reason = "duplicate pattern"
+        if reason is not None:
+            raise RulesetError(source, "exclude", f"exclude[{index}]: {reason}")
+        seen.add(pattern)
+    return tuple(data)
+
+
+def _check_folder_case(folder: str, seen: dict[str, str], source: str, location: str) -> None:
+    parts = folder.split("/")
+    for length in range(1, len(parts) + 1):
+        prefix = "/".join(parts[:length])
+        previous = seen.get(prefix.casefold())
+        if previous is not None and previous != prefix:
+            raise RulesetError(
+                source, location, f"folders differ only in case: {previous!r}, {prefix!r}"
+            )
+        seen[prefix.casefold()] = prefix
 
 
 def _validate_folder(folder: str, source: str, location: str) -> None:
@@ -75,16 +135,11 @@ def _read_layout(data: object, source: str) -> tuple[str, ...]:
     if not isinstance(folders, list) or not all(isinstance(item, str) for item in folders):
         raise RulesetError(source, "layout.folders", "expected array of strings")
     seen: dict[str, str] = {}
-    for folder in folders:
+    for index, folder in enumerate(folders):
         _validate_folder(folder, source, "layout.folders")
-        previous = seen.get(folder.casefold())
-        if previous == folder:
+        if folder in folders[:index]:
             raise RulesetError(source, "layout.folders", f"duplicate folder: {folder!r}")
-        if previous is not None:
-            raise RulesetError(
-                source, "layout.folders", f"folders differ only in case: {previous!r}, {folder!r}"
-            )
-        seen[folder.casefold()] = folder
+        _check_folder_case(folder, seen, source, "layout.folders")
     return tuple(folders)
 
 
@@ -96,12 +151,7 @@ def _read_placement(data: object, source: str) -> dict[str, tuple[str, ...]]:
     for folder, extensions in data.items():
         location = f"placement.{folder}"
         _validate_folder(folder, source, location)
-        previous = seen.get(folder.casefold())
-        if previous is not None:
-            raise RulesetError(
-                source, location, f"folders differ only in case: {previous!r}, {folder!r}"
-            )
-        seen[folder.casefold()] = folder
+        _check_folder_case(folder, seen, source, location)
         if not isinstance(extensions, list) or not extensions:
             raise RulesetError(source, location, "expected non-empty array of extensions")
         if not all(isinstance(ext, str) and re.fullmatch(r"[a-z0-9]+", ext) for ext in extensions):
@@ -180,7 +230,8 @@ def parse_ruleset(text: str, source: str = "<string>") -> Ruleset:
     # [layout] is optional, so rulesets written before folders existed still load.
     folders = _read_layout(data["layout"], source) if "layout" in data else ()
     placement = _read_placement(data["placement"], source) if "placement" in data else {}
-    return Ruleset(name, version, tokens, templates, folders, placement)
+    exclude = _read_exclude(data.get("exclude", []), source)
+    return Ruleset(name, version, tokens, templates, folders, placement, exclude)
 
 
 def load_ruleset(path: Path) -> Ruleset:
