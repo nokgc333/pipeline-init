@@ -164,8 +164,10 @@ def resolve_ruleset(value: str) -> Ruleset:
 def resolve_project_ruleset(value: str | None, project: ProjectConfig, config: str) -> Ruleset:
     """Resolve a project's ruleset and check its recorded name and version."""
     recorded = project.ruleset
-    if value is None and project.ruleset_file is not None:
-        value = str((Path(config).parent / project.ruleset_file).absolute())
+    ruleset_file = project.ruleset_file
+    from_file = value is None and ruleset_file is not None
+    if value is None and ruleset_file is not None:
+        value = str((Path(config).parent / ruleset_file).absolute())
     if value is None and recorded not in BUNDLED_RULESETS:
         raise RulesetError(
             config,
@@ -174,7 +176,15 @@ def resolve_project_ruleset(value: str | None, project: ProjectConfig, config: s
             " or set project.ruleset_file",
         )
     ruleset_value = value if value is not None else recorded
-    resolved = resolve_ruleset(ruleset_value)
+    try:
+        resolved = resolve_ruleset(ruleset_value)
+    except RulesetError as error:
+        # Point at pipeline.toml when the path came from it, so users know what to fix.
+        if from_file and error.location == "file":
+            raise RulesetError(
+                config, "project.ruleset_file", f"{ruleset_file!r}: {error.reason}"
+            ) from error
+        raise
     if resolved.name != recorded:
         raise RulesetError(
             ruleset_value,

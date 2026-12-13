@@ -301,8 +301,9 @@ def test_missing_recorded_ruleset_file_does_not_fall_back(tmp_path: Path) -> Non
     write_project_ruleset_config(tmp_path, ruleset_file="missing.toml")
     with pytest.raises(RulesetError) as error:
         load(tmp_path)
-    assert error.value.location == "file"
-    assert error.value.source == str(tmp_path / "missing.toml")
+    assert error.value.location == "project.ruleset_file"
+    assert error.value.source == str(tmp_path / "pipeline.toml")
+    assert "'missing.toml'" in str(error.value)
 
 
 def test_custom_ruleset_without_file_error_mentions_recorded_file(tmp_path: Path) -> None:
