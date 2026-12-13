@@ -1,4 +1,5 @@
 import warnings
+from dataclasses import FrozenInstanceError
 from operator import delitem, getitem, methodcaller, setitem
 from pathlib import Path
 from typing import Any, cast
@@ -197,3 +198,32 @@ def test_direct_config_copies_input_containers() -> None:
     tools.clear()
     assert config.dcc["houdini"].settings == {"levels": (1, 2)}
     assert config.tools == {"checker": {"levels": (1, 2)}}
+
+
+@pytest.mark.parametrize(
+    "path", [None, "rules/studio.toml", "../shared/studio.toml", "/rules/a.toml"]
+)
+def test_optional_ruleset_file(path: str | None) -> None:
+    text = (
+        VALID if path is None else VALID.replace("[project]", f'[project]\nruleset_file = "{path}"')
+    )
+    config = parse_config(text)
+    assert config.ruleset_file == path
+    assert config.schema_version == "1.0"
+    with pytest.raises(FrozenInstanceError):
+        config.ruleset_file = "other.toml"
+
+
+@pytest.mark.parametrize("value", ['""', "1", "true", "[]", "{}"])
+def test_invalid_ruleset_file(value: str) -> None:
+    with pytest.raises(ConfigError) as error:
+        parse_config(
+            VALID.replace("[project]", f"[project]\nruleset_file = {value}"), "project.toml"
+        )
+    assert error.value.source == "project.toml"
+    assert error.value.location == "project.ruleset_file"
+    assert error.value.reason == "expected non-empty string"
+
+
+def test_direct_config_defaults_ruleset_file() -> None:
+    assert ProjectConfig("1.0", "sample", "generic", "1.0.0", {}, {}).ruleset_file is None

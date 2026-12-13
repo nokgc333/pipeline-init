@@ -1,3 +1,5 @@
+import os.path
+import tomllib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -147,6 +149,68 @@ def test_render_config(ruleset_path: Path) -> None:
         '[pipeline]\nschema_version = "1.0"\n\n[project]\nname = "sample-game"\n'
         'ruleset = "game-ue"\nruleset_version = "1.0.0"\n'
     )
+
+
+@pytest.mark.parametrize("shared", [False, True])
+@pytest.mark.parametrize("relative_argument", [False, True])
+def test_init_records_ruleset_file_relative_to_config(
+    tmp_path: Path,
+    ruleset_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    shared: bool,
+    relative_argument: bool,
+) -> None:
+    target = tmp_path / "projects" / "sample"
+    file = (tmp_path / "shared" if shared else target / "rules") / "studio.toml"
+    file.parent.mkdir(parents=True)
+    file.write_bytes(ruleset_path.read_bytes())
+    monkeypatch.chdir(tmp_path)
+    argument = str(file.relative_to(tmp_path)) if relative_argument else str(file)
+    init_project(target, "sample", argument, [])
+    data = tomllib.loads((target / "pipeline.toml").read_text(encoding="utf-8"))
+    expected = "../../shared/studio.toml" if shared else "rules/studio.toml"
+    assert data["project"]["ruleset_file"] == expected
+    assert "\\" not in data["project"]["ruleset_file"]
+
+
+def test_init_records_absolute_file_when_relpath_fails(
+    tmp_path: Path,
+    ruleset_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def different_drive(*args: object, **kwargs: object) -> str:
+        raise ValueError("path is on another drive")
+
+    target = tmp_path / "project"
+    with monkeypatch.context() as patch:
+        patch.setattr(os.path, "relpath", different_drive)
+        init_project(target, "sample", str(ruleset_path), [])
+    data = tomllib.loads((target / "pipeline.toml").read_text(encoding="utf-8"))
+    assert data["project"]["ruleset_file"] == ruleset_path.resolve().as_posix()
+
+
+@pytest.mark.parametrize("name", ["generic", "game-ue"])
+def test_init_bundled_config_bytes_unchanged(tmp_path: Path, name: str) -> None:
+    target = tmp_path / "project"
+    init_project(target, "sample", name, ["houdini"])
+    assert (target / "pipeline.toml").read_bytes() == (
+        '[pipeline]\nschema_version = "1.0"\n\n[project]\nname = "sample"\n'
+        f'ruleset = "{name}"\nruleset_version = "0.2.0"\n'
+        "\n[dcc.houdini]\nenabled = true\n"
+    ).encode()
+
+
+def test_add_missing_finds_recorded_ruleset_file(tmp_path: Path, ruleset_path: Path) -> None:
+    target = tmp_path / "project"
+    init_project(target, "sample", str(ruleset_path), [])
+    before = (target / "pipeline.toml").read_bytes()
+    ruleset_path.write_text(
+        ruleset_path.read_text(encoding="utf-8") + '[layout]\nfolders = ["shared-assets"]\n',
+        encoding="utf-8",
+    )
+    add_missing_folders(target, None)
+    assert (target / "shared-assets").is_dir()
+    assert (target / "pipeline.toml").read_bytes() == before
 
 
 def test_render_config_escaped_name(ruleset_path: Path) -> None:

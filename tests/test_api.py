@@ -8,7 +8,7 @@ import pytest
 import pipeline_init
 from pipeline_init.api import Project
 from pipeline_init.config.names import NameMismatchError
-from pipeline_init.config.project import ConfigError, DccConfig
+from pipeline_init.config.project import ConfigError, ConfigWarning, DccConfig
 from pipeline_init.config.rulesets import RulesetError
 from pipeline_init.init import init_project
 
@@ -58,6 +58,45 @@ def test_load_missing_config(tmp_path: Path) -> None:
     with pytest.raises(ConfigError) as error:
         pipeline_init.load(tmp_path)
     assert error.value.location == "pipeline.toml"
+
+
+def test_load_finds_custom_ruleset_without_argument(
+    tmp_path: Path,
+    ruleset_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target = tmp_path / "project"
+    init_project(target, "custom-project", str(ruleset_path), [])
+    nested = target / "nested"
+    nested.mkdir()
+    monkeypatch.chdir(nested)
+    project = pipeline_init.load()
+    assert project.root == target.resolve()
+    assert project.ruleset.name == "custom"
+    assert project.format(asset="crate") == "crate"
+
+
+@pytest.mark.parametrize("version", ["1.0.1", "1.1.0", "2.0.0"])
+def test_load_surfaces_ruleset_version_change(
+    tmp_path: Path,
+    ruleset_path: Path,
+    version: str,
+) -> None:
+    target = tmp_path / "project"
+    init_project(target, "custom-project", str(ruleset_path), [])
+    ruleset_path.write_text(
+        ruleset_path.read_text(encoding="utf-8").replace("1.0.0", version), encoding="utf-8"
+    )
+    if version == "2.0.0":
+        with pytest.raises(RulesetError) as error:
+            pipeline_init.load(target, ruleset=str(ruleset_path))
+        assert error.value.location == "project.ruleset_version"
+        assert "1.0.0" in error.value.reason and version in error.value.reason
+    else:
+        with pytest.warns(ConfigWarning) as caught:
+            project = pipeline_init.load(target, ruleset=str(ruleset_path))
+        assert project.ruleset.version == version
+        assert "1.0.0" in str(caught[0].message) and version in str(caught[0].message)
 
 
 def test_load_custom_ruleset(tmp_path: Path, ruleset_path: Path) -> None:

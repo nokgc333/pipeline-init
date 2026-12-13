@@ -1,9 +1,13 @@
+import json
+import warnings
 from operator import delitem, methodcaller, setitem
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
+from pipeline_init import load
+from pipeline_init.config.project import ConfigWarning
 from pipeline_init.config.rulesets import Ruleset, RulesetError, load_ruleset, parse_ruleset
 from pipeline_init.config.tokens import Token, TokenKind
 
@@ -243,3 +247,127 @@ def test_ruleset_freezes_token_and_folder_sequences() -> None:
     ruleset = Ruleset("custom", "1.0.0", [token], {}, ["assets"])  # type: ignore[arg-type]
     assert ruleset.tokens == (token,)
     assert ruleset.folders == ("assets",)
+
+
+def write_project_ruleset_config(
+    root: Path, version: str = "1.0.0", ruleset_file: str | None = None
+) -> Path:
+    path = root / "pipeline.toml"
+    text = (
+        '[pipeline]\nschema_version = "1.0"\n[project]\nname = "sample"\n'
+        f'ruleset = "game-ue"\nruleset_version = "{version}"\n'
+    )
+    if ruleset_file is not None:
+        text += f"ruleset_file = {json.dumps(ruleset_file)}\n"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("stored", ["rules/local.toml", "../shared/local.toml", "absolute"])
+def test_project_ruleset_file_precedes_bundled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stored: str
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    file = tmp_path / "absolute.toml" if stored == "absolute" else root / stored
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(VALID, encoding="utf-8")
+    write_project_ruleset_config(root, ruleset_file=str(file) if stored == "absolute" else stored)
+    monkeypatch.chdir(tmp_path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert load(root).ruleset == parse_ruleset(VALID)
+
+
+def test_explicit_ruleset_precedes_recorded_file(tmp_path: Path) -> None:
+    file = tmp_path / "explicit.toml"
+    file.write_text(VALID, encoding="utf-8")
+    write_project_ruleset_config(tmp_path, ruleset_file="missing.toml")
+    assert load(tmp_path, ruleset=str(file)).ruleset == parse_ruleset(VALID)
+    with pytest.raises(RulesetError, match="does not match"):
+        load(tmp_path, ruleset="generic")
+
+
+def test_recorded_ruleset_file_name_is_checked(tmp_path: Path) -> None:
+    file = tmp_path / "local.toml"
+    file.write_text(VALID.replace('"game-ue"', '"other"'), encoding="utf-8")
+    write_project_ruleset_config(tmp_path, ruleset_file=file.name)
+    with pytest.raises(RulesetError, match="'other' does not match 'game-ue'") as error:
+        load(tmp_path)
+    assert error.value.location == "ruleset"
+
+
+def test_missing_recorded_ruleset_file_does_not_fall_back(tmp_path: Path) -> None:
+    write_project_ruleset_config(tmp_path, ruleset_file="missing.toml")
+    with pytest.raises(RulesetError) as error:
+        load(tmp_path)
+    assert error.value.location == "file"
+    assert error.value.source == str(tmp_path / "missing.toml")
+
+
+def test_custom_ruleset_without_file_error_mentions_recorded_file(tmp_path: Path) -> None:
+    path = write_project_ruleset_config(tmp_path)
+    path.write_text(path.read_text(encoding="utf-8").replace('"game-ue"', '"custom"'))
+    with pytest.raises(RulesetError) as error:
+        load(tmp_path)
+    assert error.value.source == str(path)
+    assert error.value.location == "project.ruleset"
+    assert error.value.reason.startswith(
+        "'custom' is not a bundled ruleset; pass its file with --ruleset or ruleset="
+    )
+    assert "ruleset_file" in error.value.reason
+
+
+@pytest.mark.parametrize("resolution", ["explicit", "recorded", "bundled"])
+@pytest.mark.parametrize(
+    "recorded, loaded, outcome",
+    [
+        ("1.0.0", "1.0.0", "silent"),
+        ("1.0.0", "1.0.1", "warn"),
+        ("1.0.1", "1.0.0", "warn"),
+        ("1.0.0", "1.1.0", "warn"),
+        ("1.1.0", "1.0.0", "warn"),
+        ("1.9.9", "2.0.0", "error"),
+        ("2.0.0", "1.9.9", "error"),
+        ("0.9.9", "1.0.0", "error"),
+        ("1.0.0", "0.9.9", "error"),
+        ("1.9.0", "1.10.0", "warn"),
+    ],
+)
+def test_project_ruleset_version_check(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    resolution: str,
+    recorded: str,
+    loaded: str,
+    outcome: str,
+) -> None:
+    text = VALID.replace("1.0.0", loaded)
+    file = tmp_path / "local.toml"
+    file.write_text(text, encoding="utf-8")
+    config = write_project_ruleset_config(
+        tmp_path, recorded, file.name if resolution == "recorded" else None
+    )
+    if resolution == "bundled":
+        monkeypatch.setattr(
+            "pipeline_init.config.rulesets.load_bundled_ruleset", lambda name: parse_ruleset(text)
+        )
+    explicit = str(file) if resolution == "explicit" else None
+    if outcome == "error":
+        with pytest.raises(RulesetError) as error:
+            load(tmp_path, ruleset=explicit)
+        assert error.value.source == str(config)
+        assert error.value.location == "project.ruleset_version"
+        assert recorded in error.value.reason and loaded in error.value.reason
+        assert "updat" in error.value.reason.lower()
+    elif outcome == "warn":
+        with pytest.warns(ConfigWarning) as caught:
+            assert load(tmp_path, ruleset=explicit).ruleset.version == loaded
+        assert len(caught) == 1
+        message = str(caught[0].message)
+        assert recorded in message and loaded in message
+        assert str(config) in message and "project.ruleset_version" in message
+    else:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert load(tmp_path, ruleset=explicit).ruleset.version == loaded
