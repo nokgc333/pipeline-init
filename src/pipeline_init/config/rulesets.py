@@ -23,6 +23,10 @@ class RulesetError(PipelineInitError):
     """Invalid naming ruleset."""
 
 
+# A compiled glob is one entry per segment; None stands for "**" (zero or more segments).
+_Glob = tuple[re.Pattern[str] | None, ...]
+
+
 @dataclass(frozen=True)
 class Ruleset:
     """Hold naming tokens, read-only templates, and project folders."""
@@ -34,7 +38,7 @@ class Ruleset:
     folders: tuple[str, ...] = ()
     placement: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     exclude: tuple[str, ...] = ()
-    _exclude_patterns: tuple[re.Pattern[str], ...] = field(init=False, repr=False, compare=False)
+    _exclude_patterns: tuple[_Glob, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "tokens", tuple(self.tokens))
@@ -52,7 +56,8 @@ class Ruleset:
 
     def is_excluded(self, path: str) -> bool:
         """Return True if any pattern matches a project-relative POSIX file or folder path."""
-        return any(pattern.fullmatch("/" + path) is not None for pattern in self._exclude_patterns)
+        parts = path.split("/")
+        return any(_glob_matches(pattern, parts) for pattern in self._exclude_patterns)
 
     def allowed_extensions(self, folder: str) -> tuple[str, ...] | None:
         """Return the extensions allowed in a project-relative POSIX folder, or None if free.
@@ -67,15 +72,47 @@ class Ruleset:
         return None
 
 
-def _compile_exclude(pattern: str) -> re.Pattern[str]:
-    """Use a leading slash on patterns and paths to give every segment the same boundary."""
-    expression = "(?:/[^/]+)*" if "/" not in pattern else ""
-    for segment in pattern.split("/"):
+def _compile_exclude(pattern: str) -> _Glob:
+    """Split a pattern into segment matchers; a pattern without "/" matches at any depth."""
+    segments = pattern.split("/") if "/" in pattern else ["**", pattern]
+    compiled: list[re.Pattern[str] | None] = []
+    for segment in segments:
         if segment == "**":
-            expression += "(?:/[^/]+)*"
+            # Repeated "**" adds nothing, so keep one.
+            if not compiled or compiled[-1] is not None:
+                compiled.append(None)
         else:
-            expression += "/" + re.escape(segment).replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
-    return re.compile(expression)
+            text = re.escape(segment).replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
+            compiled.append(re.compile(text))
+    return tuple(compiled)
+
+
+def _glob_matches(glob: _Glob, parts: list[str]) -> bool:
+    """Match path segments in one pass over the path, so the time stays linear in its length."""
+
+    def expand(states: set[int]) -> set[int]:
+        # "**" may match zero segments, so a state before it also stands after it.
+        result = set(states)
+        for state in states:
+            while state < len(glob) and glob[state] is None:
+                state += 1
+                result.add(state)
+        return result
+
+    states = expand({0})
+    for part in parts:
+        following: set[int] = set()
+        for state in states:
+            if state < len(glob):
+                matcher = glob[state]
+                if matcher is None:
+                    following.add(state)
+                elif matcher.fullmatch(part) is not None:
+                    following.add(state + 1)
+        states = expand(following)
+        if not states:
+            return False
+    return len(glob) in states
 
 
 def _read_exclude(data: object, source: str) -> tuple[str, ...]:

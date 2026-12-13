@@ -1,4 +1,5 @@
 import json
+import time
 import warnings
 from dataclasses import FrozenInstanceError
 from operator import delitem, methodcaller, setitem
@@ -739,3 +740,20 @@ def test_literal_exclude_matches_exact_path(parts: list[str]) -> None:
     assert ruleset.is_excluded("prefix/" + path) is False
     assert ruleset.is_excluded(path + "/child") is False
     assert ruleset.is_excluded(path + "x") is False
+
+
+def test_exclude_matching_stays_fast_on_long_paths() -> None:
+    # Regression: translating "**" to nested regex groups backtracked for hours on long paths.
+    ruleset = parse_ruleset(
+        'exclude = ["**/**/**/**/x", "**/*/**/*/**/y"]\n'
+        '[ruleset]\nname = "x"\nversion = "1.0.0"\n'
+        '[tokens.asset]\nkind = "name"\n[templates]\nfile = "{asset}"\n'
+    )
+    long_path = "/".join(["a"] * 2000) + "/z"
+    started = time.perf_counter()
+    assert not ruleset.is_excluded(long_path)
+    assert time.perf_counter() - started < 0.5
+    assert ruleset.is_excluded("a/b/x")
+    assert ruleset.is_excluded("x")
+    assert not ruleset.is_excluded("q/y")
+    assert ruleset.is_excluded("q/w/y")
