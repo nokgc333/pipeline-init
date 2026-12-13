@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pipeline-init:schema:project:1.0",
+  "title": "Pipeline-init project configuration",
+  "type": "object",
+  "description": "The pipeline.toml data model. Also checked by pipeline-init: newer minor versions produce a warning; ruleset resolution checks file availability, recorded names and version compatibility.",
+  "properties": {
+    "pipeline": {
+      "type": "object",
+      "description": "Configuration format.",
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "description": "Configuration format version.",
+          "pattern": "^0*1\\.[0-9]+$(?![\\s\\S])"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "schema_version"
+      ]
+    },
+    "project": {
+      "type": "object",
+      "description": "Project metadata.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Project name.",
+          "minLength": 1
+        },
+        "ruleset": {
+          "type": "string",
+          "description": "Recorded ruleset name.",
+          "minLength": 1
+        },
+        "ruleset_version": {
+          "type": "string",
+          "description": "Recorded ruleset version.",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$(?![\\s\\S])"
+        },
+        "ruleset_file": {
+          "type": "string",
+          "description": "Ruleset file path, relative to pipeline.toml or absolute.",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "name",
+        "ruleset",
+        "ruleset_version"
+      ]
+    },
+    "dcc": {
+      "type": "object",
+      "description": "Known and custom DCC settings.",
+      "properties": {
+        "houdini": {
+          "type": "object",
+          "description": "Houdini settings.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Enable this DCC."
+            }
+          },
+          "additionalProperties": true,
+          "required": [
+            "enabled"
+          ]
+        },
+        "unreal": {
+          "type": "object",
+          "description": "Unreal settings.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Enable this DCC."
+            }
+          },
+          "additionalProperties": true,
+          "required": [
+            "enabled"
+          ]
+        },
+        "blender": {
+          "type": "object",
+          "description": "Blender settings.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Enable this DCC."
+            }
+          },
+          "additionalProperties": true,
+          "required": [
+            "enabled"
+          ]
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/dcc"
+      }
+    },
+    "tool": {
+      "type": "object",
+      "description": "Tool-specific settings.",
+      "properties": {},
+      "additionalProperties": {
+        "type": "object",
+        "description": "Settings for one tool.",
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true,
+  "required": [
+    "pipeline",
+    "project"
+  ],
+  "$defs": {
+    "dcc": {
+      "type": "object",
+      "description": "DCC settings.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable this DCC."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "enabled"
+      ]
+    }
+  }
+}

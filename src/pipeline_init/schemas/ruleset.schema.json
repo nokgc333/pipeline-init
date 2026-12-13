@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pipeline-init:schema:ruleset:1.0",
+  "title": "Pipeline-init ruleset configuration",
+  "type": "object",
+  "description": "The ruleset TOML data model. Also checked by pipeline-init: template syntax and fields must reference defined tokens; regular expressions must compile; names must round-trip; case-only folder collisions, path safety, Windows names, byte limits and glob validation details are checked by the parser.",
+  "properties": {
+    "ruleset": {
+      "type": "object",
+      "description": "Ruleset metadata.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Ruleset name."
+        },
+        "version": {
+          "type": "string",
+          "description": "Ruleset semantic version.",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$(?![\\s\\S])"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "name",
+        "version"
+      ]
+    },
+    "tokens": {
+      "type": "object",
+      "description": "Named token definitions.",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$(?![\\s\\S])"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/token"
+      }
+    },
+    "templates": {
+      "type": "object",
+      "description": "Named path templates.",
+      "additionalProperties": {
+        "type": "string",
+        "description": "Path template using named tokens.",
+        "minLength": 1
+      }
+    },
+    "layout": {
+      "type": "object",
+      "description": "Project folder layout.",
+      "properties": {
+        "folders": {
+          "type": "array",
+          "description": "Project-relative folders to create.",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$(?![\\s\\S])"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "folders"
+      ]
+    },
+    "placement": {
+      "type": "object",
+      "description": "Allowed extensions by folder.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$(?![\\s\\S])"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "description": "Allowed lowercase extensions.",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+$(?![\\s\\S])"
+        },
+        "minItems": 1,
+        "uniqueItems": true
+      }
+    },
+    "exclude": {
+      "type": "array",
+      "description": "Project-relative glob patterns to exclude.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    }
+  },
+  "additionalProperties": true,
+  "required": [
+    "ruleset",
+    "tokens",
+    "templates"
+  ],
+  "$defs": {
+    "token": {
+      "description": "Token definition selected by kind.",
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "Name token definition.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "name",
+              "description": "Token validation kind."
+            },
+            "pattern": {
+              "type": "string",
+              "description": "Optional Python regular expression.",
+              "minLength": 1
+            },
+            "values": {
+              "type": "array",
+              "description": "Unused values; must be empty.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "description": "Enum token definition.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "enum",
+              "description": "Token validation kind."
+            },
+            "values": {
+              "type": "array",
+              "description": "Allowed token values.",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "values"
+          ]
+        },
+        {
+          "type": "object",
+          "description": "Number token definition.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "number",
+              "description": "Token validation kind."
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Digit count; minimum count for version tokens."
+            },
+            "values": {
+              "type": "array",
+              "description": "Unused values; must be empty.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "width"
+          ]
+        },
+        {
+          "type": "object",
+          "description": "Version token definition.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "version",
+              "description": "Token validation kind."
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Digit count; minimum count for version tokens."
+            },
+            "values": {
+              "type": "array",
+              "description": "Unused values; must be empty.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "width"
+          ]
+        }
+      ]
+    }
+  }
+}
