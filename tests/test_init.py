@@ -1,4 +1,7 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -8,6 +11,115 @@ from pipeline_init.config.rulesets import Ruleset, RulesetError, load_ruleset
 from pipeline_init.errors import ConflictError, PipelineInitError
 from pipeline_init.init import add_missing_folders, init_project, render_config
 from pipeline_init.output import CommandResult
+
+
+@pytest.mark.parametrize("operation", ["init-new", "init-existing", "add-missing"])
+@pytest.mark.parametrize("error_type", [OSError, KeyboardInterrupt])
+@pytest.mark.parametrize("foreign_content", [False, True])
+def test_folder_failure_rolls_back(
+    tmp_path: Path,
+    layout_ruleset_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    error_type: type[BaseException],
+    foreign_content: bool,
+) -> None:
+    target = tmp_path / "parent" / "project"
+    config = target / "pipeline.toml"
+    if operation != "init-new":
+        (target / "existing").mkdir(parents=True)
+        (target / "existing" / "original.txt").write_bytes(b"original")
+        (target / "assets").mkdir()
+    original_config = render_config("sample-game", load_ruleset(layout_ruleset_path), [])
+    if operation == "add-missing":
+        config.write_text(original_config, encoding="utf-8")
+    failure = error_type("folder creation interrupted")
+    mkdir = Path.mkdir
+    foreign = target / "assets" / "characters" / "foreign.txt"
+
+    def fail_docs(self: Path, *args: Any, **kwargs: Any) -> None:
+        if self == target / "docs":
+            if foreign_content:
+                foreign.write_bytes(b"foreign")
+            raise failure
+        mkdir(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", fail_docs)
+    with pytest.raises(error_type, match=r"^folder creation interrupted$") as error:
+        if operation == "add-missing":
+            add_missing_folders(target, str(layout_ruleset_path))
+        else:
+            init_project(target, "sample-game", str(layout_ruleset_path), [])
+    assert error.value is failure
+    if foreign_content:
+        assert foreign.read_bytes() == b"foreign"
+        notes = getattr(error.value, "__notes__", [])
+        assert len(notes) == 1
+        assert "\n" not in notes[0]
+        retained = [foreign.parent]
+        if operation == "init-new":
+            retained.extend([target / "assets", target, target.parent])
+        assert all(str(path) in notes[0] for path in retained)
+    else:
+        assert not (target / "assets" / "characters").exists()
+        assert not getattr(error.value, "__notes__", [])
+        if operation == "init-new":
+            assert not target.parent.exists()
+    assert not (target / "docs").exists()
+    if operation != "init-new":
+        assert (target / "assets").is_dir()
+        assert (target / "existing" / "original.txt").read_bytes() == b"original"
+    if operation == "add-missing":
+        assert config.read_text(encoding="utf-8") == original_config
+    else:
+        assert not config.exists()
+
+
+@pytest.mark.parametrize("existing_target", [False, True])
+@pytest.mark.parametrize("error_type", [OSError, KeyboardInterrupt])
+def test_partial_config_write_rolls_back(
+    tmp_path: Path,
+    layout_ruleset_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    existing_target: bool,
+    error_type: type[BaseException],
+) -> None:
+    target = tmp_path / "parent" / "project"
+    config = target / "pipeline.toml"
+    if existing_target:
+        (target / "assets").mkdir(parents=True)
+        (target / "assets" / "original.txt").write_bytes(b"original")
+    failure = error_type("config write interrupted")
+    open_path = Path.open
+
+    @contextmanager
+    def partial_write() -> Iterator[Any]:
+        with open_path(config, "x", encoding="utf-8") as stream:
+
+            def fail_write(text: str) -> int:
+                stream.write(text[:10])
+                stream.flush()
+                assert config.read_bytes() == text[:10].encode("utf-8")
+                raise failure
+
+            yield SimpleNamespace(write=fail_write)
+
+    def fail_config_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self == config and (args[0] if args else kwargs.get("mode")) == "x":
+            return partial_write()
+        return open_path(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fail_config_open)
+    with pytest.raises(error_type, match=r"^config write interrupted$") as error:
+        init_project(target, "sample-game", str(layout_ruleset_path), [])
+    assert error.value is failure
+    assert not config.exists()
+    assert not (target / "assets" / "characters").exists()
+    assert not (target / "docs").exists()
+    if existing_target:
+        assert (target / "assets" / "original.txt").read_bytes() == b"original"
+    else:
+        assert not target.parent.exists()
 
 
 @pytest.fixture
