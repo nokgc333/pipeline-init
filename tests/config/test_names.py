@@ -16,7 +16,6 @@ INVALID_PARSE_CASES = [
     pytest.param("Chair_model_v003.blend", id="uppercase-asset"),
     pytest.param("chair_light_v003.blend", id="unknown-task"),
     pytest.param("chair_model_v003xblend", id="literal-dot"),
-    pytest.param("chair_model_v003.blend\n", id="trailing-newline"),
 ]
 INVALID_BUILD_CASES = [
     pytest.param(("asset", "asset"), "duplicate token", "asset", id="duplicate-token"),
@@ -66,6 +65,12 @@ def test_parse_mismatch(name: str) -> None:
         rule.parse(name)
     assert repr(name) in str(error.value)
     assert str(error.value) == f"{name!r}: does not match {rule.template.source!r}"
+
+
+def test_parse_rejects_trailing_newline() -> None:
+    # A newline is a control character, so it is refused before the pattern runs.
+    with pytest.raises(NameMismatchError, match="not allowed on Windows: '\\\\n'"):
+        example_rule().parse("chair_model_v003.blend\n")
 
 
 @pytest.mark.parametrize("names, keyword, field", INVALID_BUILD_CASES)

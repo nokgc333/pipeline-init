@@ -10,28 +10,62 @@ from dataclasses import dataclass
 DEFAULT_NAME_PATTERN = r"[a-z][a-z0-9]*"
 # Names of tokens, and of the template fields that refer to them.
 TOKEN_NAME_PATTERN = r"[a-z][a-z0-9_]*"
+# Use the strictest common file system segment limit and Linux PATH_MAX.
+MAX_SEGMENT_BYTES = 255
+MAX_PATH_BYTES = 4096
+WINDOWS_FORBIDDEN_CHARACTERS = frozenset(':<>"|?*' + "".join(map(chr, range(32))))
+_WINDOWS_RESERVED_NAMES = frozenset(
+    (
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"{prefix}{digit}" for prefix in ("COM", "LPT") for digit in range(1, 10)),
+    )
+)
+
+
+def windows_segment_reason(segment: str) -> str | None:
+    for char in segment:
+        if char in WINDOWS_FORBIDDEN_CHARACTERS:
+            return f"contains a character not allowed on Windows: {char!r}"
+    if segment.split(".", 1)[0].upper() in _WINDOWS_RESERVED_NAMES:
+        return "is a reserved name on Windows"
+    if segment.endswith((".", " ")):
+        return "ends with a dot or space"
+    return None
 
 
 def unsafe_value_reason(value: str) -> str | None:
     """Return why a value is unsafe as part of a file name, if applicable."""
+    if len(value.encode("utf-8")) > MAX_SEGMENT_BYTES:
+        return f"path segment is longer than {MAX_SEGMENT_BYTES} bytes"
     if "/" in value or "\\" in value:
         return "contains a path separator"
     if value in (".", ".."):
         return "is a relative path component"
-    return None
+    return windows_segment_reason(value)
 
 
 def unsafe_path_reason(path: str) -> str | None:
     """Return why an assembled path is unsafe, if applicable."""
+    if len(path.encode("utf-8")) > MAX_PATH_BYTES:
+        return f"is longer than {MAX_PATH_BYTES} bytes"
+    segments: list[str] = path.split("/")
+    if any(len(segment.encode("utf-8")) > MAX_SEGMENT_BYTES for segment in segments):
+        return f"path segment is longer than {MAX_SEGMENT_BYTES} bytes"
     if "\\" in path:
         return "contains a backslash"
     if path.startswith("/"):
         return "is an absolute path"
-    segments: list[str] = path.split("/")
     if "" in segments:
         return "has an empty path segment"
     if any(segment in (".", "..") for segment in segments):
         return "contains a relative path component"
+    for segment in segments:
+        reason = windows_segment_reason(segment)
+        if reason is not None:
+            return reason
     return None
 
 

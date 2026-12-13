@@ -3,7 +3,11 @@
 import re
 from dataclasses import dataclass
 
-from pipeline_init.config.tokens import TOKEN_NAME_PATTERN
+from pipeline_init.config.tokens import (
+    TOKEN_NAME_PATTERN,
+    WINDOWS_FORBIDDEN_CHARACTERS,
+    windows_segment_reason,
+)
 
 
 @dataclass(frozen=True)
@@ -59,6 +63,12 @@ def parse_template(source: str) -> Template:
         if source[index] == "}":
             raise TemplateError(source, index + 1, "unmatched closing brace")
         if source[index] != "{":
+            if source[index] in WINDOWS_FORBIDDEN_CHARACTERS:
+                raise TemplateError(
+                    source,
+                    index + 1,
+                    f"contains a character not allowed on Windows: {source[index]!r}",
+                )
             index += 1
             continue
 
@@ -81,4 +91,11 @@ def parse_template(source: str) -> Template:
 
     if literal_start < len(source):
         parts.append(Literal(source[literal_start:]))
+    column = 1
+    for segment in source.split("/"):
+        if "{" not in segment:
+            reason = windows_segment_reason(segment)
+            if reason is not None:
+                raise TemplateError(source, column, reason)
+        column += len(segment) + 1
     return Template(source, tuple(parts))
