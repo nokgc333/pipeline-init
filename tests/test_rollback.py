@@ -109,3 +109,15 @@ def test_rollback_accepts_already_removed_paths(tmp_path: Path, created_paths: A
     file.unlink()
     directory.rmdir()
     assert created_paths.rollback() == []
+
+
+def test_mkdir_stops_at_a_missing_root(
+    tmp_path: Path, created_paths: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(self: Path, *args: Any, **kwargs: Any) -> None:
+        raise FileNotFoundError(self)
+
+    monkeypatch.setattr(Path, "mkdir", missing)
+    with pytest.raises(FileNotFoundError):
+        created_paths.mkdir(tmp_path / "a" / "b")
+    assert created_paths.rollback() == []

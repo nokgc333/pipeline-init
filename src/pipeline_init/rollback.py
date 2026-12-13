@@ -20,6 +20,9 @@ class CreatedPaths:
         try:
             path.mkdir()
         except FileNotFoundError:
+            # A missing root or drive has itself as its parent; stop instead of recursing.
+            if path.parent == path:
+                raise
             self.mkdir(path.parent)
             self.mkdir(path)
         except FileExistsError:
@@ -58,5 +61,5 @@ class CreatedPaths:
         if exc is not None:
             remaining = self.rollback()
             if remaining:
-                paths = ", ".join(repr(str(path)) for path in remaining)
+                paths = ", ".join(str(path) for path in remaining)
                 exc.add_note(f"Rollback could not remove: {paths}")
