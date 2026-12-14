@@ -2,8 +2,10 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -24,8 +26,10 @@ CHECKS = {
 
 
 @pytest.mark.parametrize("console", [False, True], ids=["script", "console"])
-def test_dcc_smoke(console: bool) -> None:
+def test_dcc_smoke(console: bool, tmp_path: Path) -> None:
     """A checkout produces exactly one successful JSON line with all checks passing."""
+    checkout = tmp_path / "checkout"
+    shutil.copytree(ROOT / "src" / "pipeline_init", checkout / "src" / "pipeline_init")
     command = [sys.executable, str(SCRIPT)]
     if console:
         code = (
@@ -38,7 +42,7 @@ def test_dcc_smoke(console: bool) -> None:
         command = [sys.executable, "-c", code]
     result = subprocess.run(
         command,
-        env={**os.environ, "PIPELINE_INIT_SRC": str(ROOT)},
+        env={**os.environ, "PIPELINE_INIT_SRC": str(checkout)},
         capture_output=True,
         text=True,
         check=False,
@@ -56,17 +60,24 @@ def test_dcc_smoke(console: bool) -> None:
     assert report["executable"] == sys.executable
     assert report["platform"]
     assert report["pipeline_init"]
+    assert report["source"] == str(checkout)
+    assert Path(report["module_file"]).is_relative_to(checkout / "src" / "pipeline_init")
 
 
-def test_dcc_smoke_import_failure(tmp_path: Path) -> None:
+def test_dcc_smoke_import_failure() -> None:
     """An unavailable package is reported as JSON rather than an uncaught traceback."""
     code = (
-        "import runpy, sys; sys.modules['pipeline_init'] = None; "
+        "import importlib.abc, runpy, sys\n"
+        "class Finder(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, fullname, path=None, target=None):\n"
+        "        if fullname == 'pipeline_init':\n"
+        "            raise ModuleNotFoundError('pipeline_init unavailable')\n"
+        "sys.meta_path.insert(0, Finder())\n"
         f"runpy.run_path({str(SCRIPT)!r}, run_name='__main__')"
     )
     result = subprocess.run(
         [sys.executable, "-c", code],
-        env={**os.environ, "PIPELINE_INIT_SRC": str(tmp_path / "missing")},
+        env={key: value for key, value in os.environ.items() if key != "PIPELINE_INIT_SRC"},
         capture_output=True,
         text=True,
         check=False,
@@ -79,4 +90,109 @@ def test_dcc_smoke_import_failure(tmp_path: Path) -> None:
     assert "ModuleNotFoundError" in report["error"]
     assert "pipeline_init" in report["error"]
     assert set(report["checks"]) == CHECKS
+    assert all(value is False for value in report["checks"].values())
+
+
+@pytest.mark.parametrize("suffix", [".whl", ".WHL"])
+def test_dcc_smoke_wheel(tmp_path: Path, suffix: str) -> None:
+    wheel = tmp_path / f"package{suffix}"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for path in (ROOT / "src" / "pipeline_init").rglob("*"):
+            if path.is_file() and "__pycache__" not in path.parts:
+                archive.write(path, path.relative_to(ROOT / "src"))
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT)],
+        env={**os.environ, "PIPELINE_INIT_SRC": str(wheel)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stderr == ""
+    assert len(result.stdout.splitlines()) == 1
+    report = json.loads(result.stdout)
+    assert report["ok"] is True
+    assert report["error"] is None
+    assert report["source"] == str(wheel)
+    assert report["module_file"].startswith(str(wheel) + os.sep)
+    assert all(report["checks"].values())
+
+
+@pytest.mark.parametrize("exists", [False, True], ids=["missing", "empty-directory"])
+def test_dcc_smoke_invalid_source(tmp_path: Path, exists: bool) -> None:
+    source = tmp_path / "checkout"
+    if exists:
+        source.mkdir()
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT)],
+        env={**os.environ, "PIPELINE_INIT_SRC": str(source)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert result.stderr == ""
+    assert len(result.stdout.splitlines()) == 1
+    report = json.loads(result.stdout)
+    assert report["ok"] is False
+    assert str(source) in report["error"]
+    assert ("src/pipeline_init" if exists else "does not exist") in report["error"]
+    assert report["source"] == str(source)
+    assert report["module_file"] is None
+    assert all(value is False for value in report["checks"].values())
+
+
+def test_dcc_smoke_already_imported() -> None:
+    code = (
+        "import pipeline_init; "
+        f"exec(open({str(SCRIPT)!r}, encoding='utf-8').read(), "
+        "{'__name__': 'dcc_smoke'})"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "PIPELINE_INIT_SRC": str(ROOT)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stderr == ""
+    assert len(result.stdout.splitlines()) == 1
+    report = json.loads(result.stdout)
+    assert report["ok"] is False
+    assert "already imported from" in report["error"]
+    assert str(ROOT / "src" / "pipeline_init" / "__init__.py") in report["error"]
+    assert "fresh" in report["error"]
+    assert all(value is False for value in report["checks"].values())
+
+
+def test_dcc_smoke_wrong_import_source(tmp_path: Path) -> None:
+    checkout = tmp_path / "checkout"
+    shutil.copytree(ROOT / "src" / "pipeline_init", checkout / "src" / "pipeline_init")
+    code = (
+        "import importlib.abc, importlib.util, sys\n"
+        "class Finder(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, fullname, path=None, target=None):\n"
+        "        if fullname == 'pipeline_init':\n"
+        "            return importlib.util.spec_from_file_location(fullname, "
+        f"{str(ROOT / 'src' / 'pipeline_init' / '__init__.py')!r})\n"
+        "sys.meta_path.insert(0, Finder())\n"
+        f"exec(open({str(SCRIPT)!r}, encoding='utf-8').read(), "
+        "{'__name__': '__main__'})"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "PIPELINE_INIT_SRC": str(checkout)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert result.stderr == ""
+    assert len(result.stdout.splitlines()) == 1
+    report = json.loads(result.stdout)
+    assert report["ok"] is False
+    assert str(checkout / "src" / "pipeline_init") in report["error"]
+    assert str(ROOT / "src" / "pipeline_init" / "__init__.py") in report["error"]
+    assert report["module_file"] == str(ROOT / "src" / "pipeline_init" / "__init__.py")
     assert all(value is False for value in report["checks"].values())

@@ -25,12 +25,15 @@ def main() -> int:
         ),
         False,
     )
+    source = os.environ.get("PIPELINE_INIT_SRC")
     report: dict[str, object] = {
         "ok": False,
         "python": platform.python_version(),
         "executable": sys.executable,
         "platform": platform.platform(),
         "pipeline_init": None,
+        "module_file": None,
+        "source": source,
         "load_ms": 0.0,
         "checks": checks,
         "error": None,
@@ -39,12 +42,39 @@ def main() -> int:
     original_bytecode = sys.dont_write_bytecode
     try:
         sys.dont_write_bytecode = True
-        source = os.environ.get("PIPELINE_INIT_SRC")
-        if source:
+        if "pipeline_init" in sys.modules:
+            imported_file = getattr(sys.modules["pipeline_init"], "__file__", None)
+            if imported_file is not None:
+                report["module_file"] = str(Path(imported_file).resolve())
+            raise RuntimeError(
+                f"A pipeline_init module was already imported from {imported_file}; "
+                "the DCC session must be fresh"
+            )
+        selected_package = None
+        if source is not None:
             path = Path(source).expanduser().resolve()
-            sys.path.insert(0, str(path if path.suffix == ".whl" else path / "src"))
+            if not path.exists():
+                raise FileNotFoundError(f"Selected source does not exist: {path}")
+            if path.suffix.lower() == ".whl" and path.is_file():
+                selected_package = path
+                import_path = path
+            else:
+                selected_package = path / "src" / "pipeline_init"
+                if not selected_package.is_dir():
+                    raise ValueError(f"Selected source lacks src/pipeline_init: {path}")
+                import_path = path / "src"
+            sys.path.insert(0, str(import_path))
 
         import pipeline_init
+
+        module_file = Path(pipeline_init.__file__).resolve()
+        report["module_file"] = str(module_file)
+        if selected_package is not None and not module_file.is_relative_to(selected_package):
+            raise RuntimeError(
+                f"Imported pipeline_init from {module_file}; "
+                f"expected a module inside selected source {selected_package}"
+            )
+
         from pipeline_init.init import init_project
         from pipeline_init.schemas import load_schema
 

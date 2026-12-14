@@ -20,13 +20,16 @@ A normal Python run alone does not establish FR-003 acceptance inside a DCC.
 - Python 3.11 or newer in the actual DCC interpreter; no third-party Python packages are needed.
 - Target installations: Houdini 20.5, Unreal Engine 5.4+, and Blender 4.2+.
   Exact installed DCC and bundled Python versions are **to be confirmed by the user**.
-- Run in a fresh DCC session so an earlier pipeline_init import cannot mask the selected source.
+- Run in a fresh DCC session. If pipeline_init is already imported, the script reports failure
+  with its file path. Restart the DCC before retrying; changing sys.path cannot replace that import.
 - Replace the example paths below with your own absolute paths.
 
 ## Select the source
 
 PIPELINE_INIT_SRC accepts a checkout root (its src directory is prepended to sys.path)
-or a .whl file (the wheel itself is prepended, without installing or extracting it).
+or a .whl file (case-insensitive; prepended without installing or extracting it).
+A selected path must exist, and a checkout must contain src/pipeline_init.
+The script verifies that the imported module belongs to the selected checkout or wheel.
 If omitted, the script uses the interpreter's existing import path.
 Keep the script path pointing to the checkout or your separate script copy when testing a wheel.
 
@@ -103,8 +106,16 @@ See SideFX's [command-line scripting documentation][houdini-cli].
    You can also run the script with the installation's bundled Python executable:
 
    ```sh
-   /absolute/path/to/blender/python/bin/python3.11 scripts/dcc_smoke.py
+   /absolute/path/to/blender/4.2/python/bin/python3.11 scripts/dcc_smoke.py
    ```
+
+The bundled Python lives under Blender's version directory. Example executable paths:
+
+- Linux: `<blender>/4.2/python/bin/python3.11`
+- macOS: `Blender.app/Contents/Resources/4.2/python/bin/python3.11`
+- Windows: `<blender>\4.2\python\bin\python.exe`
+
+Use the version directory and Python filename included in your installation.
 
 See Blender's [command-line arguments][blender-cli].
 
@@ -135,7 +146,13 @@ See Epic's [Python scripting documentation][unreal-python].
 
 Copy the complete single JSON line, the exact DCC build, the source checkout or wheel version,
 the command used, and the date into your acceptance report.
-The payload contains ok, python, executable, platform, pipeline_init, load_ms, checks, and error.
+The payload contains ok, python, executable, platform, pipeline_init, module_file, source,
+load_ms, checks, and error.
+module_file is the resolved pipeline_init.__file__, or null if no module file is available.
+source is the selected PIPELINE_INIT_SRC value, or null if the variable was omitted.
+For a checkout, module_file must be inside its src/pipeline_init directory.
+For a wheel, module_file must start with the resolved wheel path followed by a path separator.
+A mismatch reports failure and names both paths.
 Success requires ok true, every check true, load_ms below 50, and error null.
 On failure, retain the full payload and error text for diagnosis.
 Standalone Python exits with status 0 on success and 1 on failure.
