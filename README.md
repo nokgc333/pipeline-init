@@ -126,6 +126,8 @@ See [the design document](docs/design.md) for scope, architecture, implemented c
 
 ## Development
 
+See [DCC acceptance checks](docs/dcc-check.md) for manual bundled-Python verification.
+
 Prerequisite: uv and Python 3.11 or newer. Run from the repository root.
 
 ```sh

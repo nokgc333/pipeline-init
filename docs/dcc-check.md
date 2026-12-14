@@ -1,0 +1,158 @@
+# DCC loader acceptance check
+
+## Purpose
+
+FR-003 acceptance requires running the loader in each DCC's bundled Python.
+This manual check exercises public APIs without importing any DCC module.
+It creates a temporary game-ue project with Houdini, Unreal, and Blender enabled,
+then checks load, format, parse, DCC settings, placement, exclusions, and both JSON schemas.
+The temporary directory is removed even when a check fails.
+Imports disable bytecode writes so the source checkout remains untouched.
+
+NFR-003 is measured after one warm-up, using the fastest of five public load() calls.
+The reported load_ms must be below 50; initialization and imports are outside that timing.
+Automated tests cover this budget with bundled and custom ruleset_file projects.
+A normal Python run alone does not establish FR-003 acceptance inside a DCC.
+
+## Prerequisites
+
+- A source checkout containing scripts/dcc_smoke.py, or a copy of that script plus a wheel.
+- Python 3.11 or newer in the actual DCC interpreter; no third-party Python packages are needed.
+- Target installations: Houdini 20.5, Unreal Engine 5.4+, and Blender 4.2+.
+  Exact installed DCC and bundled Python versions are **to be confirmed by the user**.
+- Run in a fresh DCC session so an earlier pipeline_init import cannot mask the selected source.
+- Replace the example paths below with your own absolute paths.
+
+## Select the source
+
+PIPELINE_INIT_SRC accepts a checkout root (its src directory is prepended to sys.path)
+or a .whl file (the wheel itself is prepended, without installing or extracting it).
+If omitted, the script uses the interpreter's existing import path.
+Keep the script path pointing to the checkout or your separate script copy when testing a wheel.
+
+On macOS, set the variable in Terminal before starting the DCC from that terminal:
+
+```sh
+export PIPELINE_INIT_SRC="/absolute/path/pipeline-init"
+cd "$PIPELINE_INIT_SRC"
+```
+
+For a wheel, instead use:
+
+```sh
+export PIPELINE_INIT_SRC="/absolute/path/pipeline_init-0.0.0-py3-none-any.whl"
+cd /absolute/path/pipeline-init
+```
+
+On Windows PowerShell, set the variable before starting the DCC from that shell:
+
+```powershell
+$env:PIPELINE_INIT_SRC = 'C:\work\pipeline-init'
+Set-Location 'C:\work\pipeline-init'
+```
+
+For a wheel, set it to the full wheel filename instead:
+
+```powershell
+$env:PIPELINE_INIT_SRC = 'C:\wheels\pipeline_init-0.0.0-py3-none-any.whl'
+```
+
+For Windows Command Prompt, the equivalent assignment is:
+
+```bat
+set "PIPELINE_INIT_SRC=C:\work\pipeline-init"
+```
+
+An already running GUI may not inherit shell variables.
+Set the variable directly in its Python console before executing the script if needed:
+
+```python
+import os
+
+os.environ["PIPELINE_INIT_SRC"] = r"C:\work\pipeline-init"
+```
+
+On macOS, use an absolute POSIX path such as /Users/you/dev/pipeline-init instead.
+
+## Houdini 20.5 (version to be confirmed)
+
+1. Open Houdini's command-line environment for the installation under test.
+   On Windows, use that installation's Command Line Tools shell and set the variable there.
+   On macOS, use its Houdini Terminal environment and the export command above.
+2. Change to the checkout root and run:
+
+   ```sh
+   hython scripts/dcc_smoke.py
+   ```
+
+3. Copy the JSON line from the terminal and record the actual Houdini build and Python version.
+
+See SideFX's [command-line scripting documentation][houdini-cli].
+
+## Blender 4.2+ (version to be confirmed)
+
+1. Use the intended Blender installation's executable, with the variable set in its parent shell.
+   If blender is absent from PATH, substitute its absolute executable path.
+2. From the checkout root, run:
+
+   ```sh
+   blender --background --python scripts/dcc_smoke.py
+   ```
+
+3. Copy the JSON line among Blender's own startup/shutdown messages.
+   You can also run the script with the installation's bundled Python executable:
+
+   ```sh
+   /absolute/path/to/blender/python/bin/python3.11 scripts/dcc_smoke.py
+   ```
+
+See Blender's [command-line arguments][blender-cli].
+
+## Unreal Engine 5.4+ (version to be confirmed)
+
+1. Open a project in the intended Editor installation.
+   Enable **Edit > Plugins > Scripting > Python Editor Script Plugin**, then restart the Editor.
+2. Open **Window > Developer Tools > Output Log** (the menu location may vary by Editor version).
+   Select Python mode for its input and set PIPELINE_INIT_SRC as above if necessary.
+3. Execute the script in an explicit namespace so SystemExit cannot close the host:
+
+   ```python
+   exec(open(r"C:\work\pipeline-init\scripts\dcc_smoke.py").read(), {"__name__": "dcc_smoke"})
+   ```
+
+   On macOS, replace the script path with /absolute/path/pipeline-init/scripts/dcc_smoke.py.
+   Alternatively, in Output Log's Cmd mode use the py command:
+
+   ```text
+   py exec(open(r"C:\work\pipeline-init\scripts\dcc_smoke.py").read(), {"__name__":"dcc_smoke"})
+   ```
+
+4. Copy the JSON payload from Output Log, omitting any Editor log prefix.
+
+See Epic's [Python scripting documentation][unreal-python].
+
+## Evidence to return
+
+Copy the complete single JSON line, the exact DCC build, the source checkout or wheel version,
+the command used, and the date into your acceptance report.
+The payload contains ok, python, executable, platform, pipeline_init, load_ms, checks, and error.
+Success requires ok true, every check true, load_ms below 50, and error null.
+On failure, retain the full payload and error text for diagnosis.
+Standalone Python exits with status 0 on success and 1 on failure.
+Inside a DCC, use the JSON as the result because the host may handle process status differently.
+The console invocation above only prints; it does not raise SystemExit.
+
+After you return the three payloads, they can be reviewed and recorded as FR-003 evidence.
+Until then, actual DCC execution remains unverified.
+
+| DCC | Version | Python | ok | load_ms | Date |
+| --- | --- | --- | --- | --- | --- |
+| Houdini | 20.5; user to confirm build | User to confirm | Pending | Pending | Pending |
+| Unreal Engine | 5.4+; user to confirm build | User to confirm | Pending | Pending | Pending |
+| Blender | 4.2+; user to confirm build | User to confirm | Pending | Pending | Pending |
+
+[houdini-cli]: https://www.sidefx.com/docs/houdini/hom/commandline
+[blender-cli]:
+  https://docs.blender.org/manual/en/4.2/advanced/command_line/arguments.html
+[unreal-python]:
+https://dev.epicgames.com/documentation/en-us/unreal-engine/scripting-the-unreal-editor-using-python

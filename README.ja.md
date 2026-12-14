@@ -126,6 +126,8 @@ True
 
 ## 開発
 
+DCC 同梱 Python での手動検証は [DCC 受け入れ確認](docs/dcc-check.md) を参照。
+
 前提: uvとPython 3.11以上。リポジトリのルートから実行する。
 
 ```sh
