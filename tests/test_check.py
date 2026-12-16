@@ -308,3 +308,190 @@ def test_very_deep_path_stays_linear() -> None:
     started = perf_counter()
     assert check_paths(ruleset, [path]) == []
     assert perf_counter() - started < 2.0
+
+
+@pytest.mark.parametrize("character", [" ", "é", "!", ":", "\n", "\x00", "\ud800"])
+def test_disallowed_filename_skips_naming(character: str) -> None:
+    """Report the first bad character using repr without invoking the name parser."""
+    from pipeline_init.check import check_paths
+
+    name = f"bad{character}!.txt"
+    path = f"assets/props/{name}"
+    findings = check_paths(load_bundled_ruleset("game-ue"), [path])
+    assert [(item.path, item.rule_id, item.severity) for item in findings] == [
+        (path, "PI-C001", "error"),
+        (path, "PI-P001", "error"),
+    ]
+    assert repr(name) in findings[0].message
+    assert repr(character) in findings[0].message
+
+
+@pytest.mark.parametrize("name", ["bad.blend", "bad name.blend"])
+def test_bad_folder_reports_first_segment_without_hiding_valid_filename_parsing(name: str) -> None:
+    """Report one character finding and suppress naming only for a bad filename."""
+    from pipeline_init.check import check_paths
+
+    path = f"assets/props/bad folder!/later?/{name}"
+    findings = check_paths(load_bundled_ruleset("game-ue"), [path])
+    expected = ["PI-C001", "PI-N001"] if " " not in name else ["PI-C001"]
+    assert [item.rule_id for item in findings] == expected
+    assert repr("bad folder!") in findings[0].message
+    assert repr(" ") in findings[0].message
+    assert repr("later?") not in findings[0].message
+
+
+def test_allowed_characters_and_character_rule_scope() -> None:
+    """Allow ASCII letters, digits, dots, underscores and hyphens in each segment."""
+    from pipeline_init.check import check_paths
+
+    paths = [
+        "assets/props/Az09_.-/chair_model_v003.blend",
+        "bad name.txt",
+        "docs/bad folder/bad name.txt",
+    ]
+    assert check_paths(load_bundled_ruleset("game-ue"), paths) == []
+
+
+@pytest.mark.parametrize("prefix", ["", "docs/", "assets/props/"])
+@pytest.mark.parametrize("length", [200, 201])
+def test_path_length_boundary_everywhere(prefix: str, length: int) -> None:
+    """Accept 200 characters and flag 201 at root, in free folders and under placement."""
+    from pipeline_init.check import check_paths
+
+    suffix = "_model_v003.blend"
+    path = prefix + "a" * (length - len(prefix) - len(suffix)) + suffix
+    findings = check_paths(load_bundled_ruleset("game-ue"), [path])
+    assert [(item.path, item.rule_id, item.severity) for item in findings] == (
+        [(path, "PI-L001", "error")] if length > 200 else []
+    )
+
+
+def test_length_counts_characters_instead_of_encoded_bytes() -> None:
+    """Measure str length even for Unicode paths outside placement rules."""
+    from pipeline_init.check import check_paths
+
+    short = "é" * 200
+    long = short + "é"
+    findings = check_paths(load_bundled_ruleset("generic"), [short, long])
+    assert [(item.path, item.rule_id) for item in findings] == [(long, "PI-L001")]
+
+
+@pytest.mark.parametrize(
+    "paths, variants",
+    [
+        (["X.png", "x.png"], ["X.png", "x.png"]),
+        (["a/X.png", "a/x.png"], ["X.png", "x.png"]),
+        (["Assets/a.png", "assets/b.png"], ["Assets", "assets"]),
+        (["docs/Sub/a.png", "docs/sub/b.png"], ["Sub", "sub"]),
+        (["a/STRASSE.png", "a/straße.png"], ["STRASSE.png", "straße.png"]),
+        (["A.png", "a.png", "a.PNG"], ["A.png", "a.PNG", "a.png"]),
+        (["Node", "node/file.txt"], ["Node", "node"]),
+    ],
+)
+def test_case_collisions_report_each_affected_path(paths: list[str], variants: list[str]) -> None:
+    """Detect file and folder collisions everywhere using casefold and sorted variants."""
+    from pipeline_init.check import check_paths
+
+    ruleset = replace(load_bundled_ruleset("generic"), placement={})
+    findings = check_paths(ruleset, paths)
+    assert [(item.path, item.rule_id, item.severity) for item in findings] == [
+        (path, "PI-K001", "error") for path in sorted(paths)
+    ]
+    for item in findings:
+        positions = [item.message.index(variant) for variant in variants]
+        assert positions == sorted(positions)
+
+
+def test_multiple_case_collisions_give_one_finding_per_path() -> None:
+    """Combine ancestor and filename collisions, including every descendant of a folder."""
+    from pipeline_init.check import check_paths
+
+    paths = ["A/X.png", "a/x.png", "A/other.png"]
+    ruleset = replace(load_bundled_ruleset("generic"), placement={})
+    findings = check_paths(ruleset, paths)
+    assert [(item.path, item.rule_id) for item in findings] == [
+        (path, "PI-K001") for path in sorted(paths)
+    ]
+    assert all("A" in item.message and "a" in item.message for item in findings)
+
+
+def test_case_matching_does_not_cross_unrelated_parents_or_depths() -> None:
+    """Repeated spellings and names at unrelated folder positions do not collide."""
+    from pipeline_init.check import check_paths
+
+    paths = ["a/X.png", "b/x.png", "a/deep/x.png", "a/other.png", "a/X.png"]
+    assert check_paths(load_bundled_ruleset("generic"), paths) == []
+
+
+@pytest.mark.parametrize(
+    "ignored, kept, exclude",
+    [
+        (".hidden/" + "x" * 201, ".HIDDEN/a.txt", ()),
+        ("assets/props/.hidden/bad name" + "x" * 201, "Assets/a.txt", ()),
+        ("docs/" + "x" * 201, "Docs/a.txt", ("docs",)),
+        ("docs/" + "x" * 201, "Docs/a.txt", ("docs/*",)),
+        ("docs/backup/" + "x" * 201, "Docs/a.txt", ("**/backup/**",)),
+        ("assets/props/bad name.txt", "Assets/props/a.txt", ("*.txt",)),
+        ("pipeline.toml", "PIPELINE.TOML", ()),
+    ],
+)
+def test_ignored_paths_do_not_contribute_to_new_rules(
+    ignored: str, kept: str, exclude: tuple[str, ...]
+) -> None:
+    """Remove hidden, excluded and project-config paths before length and case checks."""
+    from pipeline_init.check import check_paths
+
+    ruleset = replace(load_bundled_ruleset("game-ue"), exclude=exclude)
+    assert check_paths(ruleset, [ignored, kept]) == []
+
+
+def test_all_rules_are_sorted_deduplicated_and_input_order_independent() -> None:
+    """Keep placement findings beside new rules and consume a single-use iterable once."""
+    from pipeline_init.check import check_paths
+
+    first = "assets/props/" + "a" * 190 + " bad.txt"
+    second = first.replace(" bad.txt", " BAD.txt")
+    ruleset = load_bundled_ruleset("game-ue")
+    paths = [second, first, second]
+    findings = check_paths(ruleset, (path for path in paths))
+    assert findings == check_paths(ruleset, reversed(paths))
+    assert [(item.path, item.rule_id, item.severity) for item in findings] == [
+        (path, rule, "error")
+        for path in sorted({first, second})
+        for rule in ["PI-C001", "PI-K001", "PI-L001", "PI-P001"]
+    ]
+
+
+def test_case_check_ten_thousand_nested_paths_within_two_seconds() -> None:
+    """Include case collisions for 10,000 paths under ten folder levels within the budget."""
+    from pipeline_init.check import check_paths
+
+    folder = "/".join(f"level{index}" for index in range(9))
+    paths = [
+        f"{'Assets' if index % 2 else 'assets'}/{folder}/{index}.png" for index in range(10_000)
+    ]
+    ruleset = replace(load_bundled_ruleset("generic"), placement={})
+    durations: list[float] = []
+    for _ in range(3):
+        started = perf_counter()
+        findings = check_paths(ruleset, paths)
+        durations.append(perf_counter() - started)
+        assert [(item.path, item.rule_id) for item in findings] == [
+            (path, "PI-K001") for path in sorted(paths)
+        ]
+    assert min(durations) < 2.0
+
+
+def test_length_check_handles_two_thousand_segments_within_two_seconds() -> None:
+    """Report the long path without recursion failure or expensive prefix reconstruction."""
+    from pipeline_init.check import check_paths
+
+    path = "assets/" + "a/" * 2000 + "name_v001.png"
+    ruleset = load_bundled_ruleset("generic")
+    started = perf_counter()
+    findings = check_paths(ruleset, [path])
+    elapsed = perf_counter() - started
+    assert [(item.path, item.rule_id, item.severity) for item in findings] == [
+        (path, "PI-L001", "error")
+    ]
+    assert elapsed < 2.0
