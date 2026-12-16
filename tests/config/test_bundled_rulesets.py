@@ -17,7 +17,7 @@ from pipeline_init.config.rulesets import (
 def test_load_bundled_ruleset(name: str) -> None:
     ruleset: Ruleset = load_bundled_ruleset(name)
     assert ruleset.name == name
-    assert ruleset.version == ("0.4.0" if name == "game-ue" else "0.3.0")
+    assert ruleset.version == "0.4.0"
 
 
 def test_bundled_templates() -> None:
@@ -112,7 +112,15 @@ def test_bundled_placement() -> None:
         assert ruleset.allowed_extensions(folder) == extensions
         assert ruleset.allowed_extensions(f"{folder}/nested") == extensions
     assert ruleset.allowed_extensions("docs") is None
-    assert load_bundled_ruleset("generic").placement == {}
+    generic = load_bundled_ruleset("generic")
+    assert generic.placement == {
+        "assets": ("blend", "hip", "fbx", "usd", "abc", "png"),
+        "exports": ("fbx", "usd", "abc", "png"),
+    }
+    for folder, extensions in generic.placement.items():
+        assert generic.allowed_extensions(folder) == extensions
+        assert generic.allowed_extensions(f"{folder}/nested") == extensions
+    assert generic.allowed_extensions("docs") is None
 
 
 @pytest.mark.parametrize("name", ["game-ue", "generic"])

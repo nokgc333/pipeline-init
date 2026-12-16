@@ -27,7 +27,7 @@ schema_version = "1.0"
 [project]
 name = "sample"
 ruleset = "generic"
-ruleset_version = "0.3.0"
+ruleset_version = "0.4.0"
 """
 RULESET = """[ruleset]
 name = "custom"
@@ -147,7 +147,7 @@ def test_rendered_project_validates(
         pytest.param(PROJECT.replace('name = "sample"', ""), id="missing-name"),
         pytest.param(PROJECT.replace('ruleset = "generic"', ""), id="missing-ruleset"),
         pytest.param(
-            PROJECT.replace('ruleset_version = "0.3.0"', ""), id="missing-ruleset-version"
+            PROJECT.replace('ruleset_version = "0.4.0"', ""), id="missing-ruleset-version"
         ),
         pytest.param(PROJECT.replace('"1.0"', "1"), id="version-type"),
         *[
@@ -158,8 +158,8 @@ def test_rendered_project_validates(
         pytest.param(PROJECT.replace('"generic"', '""'), id="empty-ruleset"),
         pytest.param(PROJECT.replace('"sample"', "true"), id="name-type"),
         pytest.param(PROJECT.replace('"generic"', "[]"), id="ruleset-type"),
-        pytest.param(PROJECT.replace('"0.3.0"', '"0.3"'), id="ruleset-version-pattern"),
-        pytest.param(PROJECT.replace('"0.3.0"', "3"), id="ruleset-version-type"),
+        pytest.param(PROJECT.replace('"0.4.0"', '"0.3"'), id="ruleset-version-pattern"),
+        pytest.param(PROJECT.replace('"0.4.0"', "3"), id="ruleset-version-type"),
         *[
             pytest.param(PROJECT + f"ruleset_file = {value}\n", id=f"ruleset-file-{value}")
             for value in ('""', "1", "false", "[]", "{}")
@@ -264,7 +264,7 @@ def test_ruleset_structural_errors_rejected(text: str) -> None:
         pytest.param(PROJECT, id="minimal"),
         pytest.param(PROJECT.replace('"1.0"', '"01.00"'), id="leading-zero-schema-version"),
         pytest.param(PROJECT.replace('"1.0"', '"1.9"'), id="future-minor"),
-        pytest.param(PROJECT.replace('"0.3.0"', '"00.03.00"'), id="leading-zero-semver"),
+        pytest.param(PROJECT.replace('"0.4.0"', '"00.04.00"'), id="leading-zero-semver"),
         pytest.param(PROJECT + 'ruleset_file = "/shared/rules.toml"\n', id="absolute-ruleset-file"),
         pytest.param(PROJECT + 'owner = "artist"\n[extra]\nvalue = 1\n', id="unknown-project-root"),
         pytest.param(
@@ -328,7 +328,7 @@ def test_valid_ruleset_edges(text: str) -> None:
 @pytest.mark.parametrize(
     ("schema", "text", "field", "original", "index"),
     [("project", PROJECT, "schema_version", "1.0", index) for index in range(2)]
-    + [("project", PROJECT, "ruleset_version", "0.3.0", index) for index in range(3)]
+    + [("project", PROJECT, "ruleset_version", "0.4.0", index) for index in range(3)]
     + [("ruleset", RULESET, "version", "1.0.0", index) for index in range(3)],
 )
 @pytest.mark.parametrize("digits", [9, 10])
