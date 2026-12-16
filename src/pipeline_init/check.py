@@ -31,18 +31,9 @@ def check_paths(ruleset: Ruleset, paths: Iterable[str]) -> list[Finding]:
     if isinstance(paths, str):
         raise TypeError("paths must be an iterable of paths, not a single string")
 
-    excluded_folders: dict[str, bool] = {}
-
-    def is_excluded(parts: list[str]) -> bool:
-        # Folders are shared by many files, so match each one only once.
-        folder = ""
-        for part in parts[:-1]:
-            folder = f"{folder}/{part}" if folder else part
-            if folder not in excluded_folders:
-                excluded_folders[folder] = ruleset.is_excluded(folder)
-            if excluded_folders[folder]:
-                return True
-        return ruleset.is_excluded("/".join(parts))
+    # Folders are shared by many files, so each one is examined only once.
+    excluded_folders: dict[str, bool] = {"": False}
+    allowed_folders: dict[str, tuple[str, ...] | None] = {}
 
     findings: list[Finding] = []
     for path in set(paths):
@@ -51,11 +42,16 @@ def check_paths(ruleset: Ruleset, paths: Iterable[str]) -> list[Finding]:
             raise ValueError(f"Invalid project-relative POSIX file path: '{path}'")
         if path == "pipeline.toml" or any(part.startswith(".") for part in parts):
             continue
-        if is_excluded(parts):
-            continue
         folder, _, name = path.rpartition("/")
-        allowed = ruleset.allowed_extensions(folder)
-        if allowed is None:
+        if folder not in excluded_folders:
+            excluded_folders[folder] = ruleset.is_excluded_tree(folder)
+        if excluded_folders[folder]:
+            continue
+        if folder not in allowed_folders:
+            allowed_folders[folder] = ruleset.allowed_extensions(folder)
+        allowed = allowed_folders[folder]
+        # Files outside placement rules are skipped before the per-file exclusion match.
+        if allowed is None or ruleset.is_excluded(path):
             continue
 
         extension = name.rpartition(".")[2] if "." in name else ""

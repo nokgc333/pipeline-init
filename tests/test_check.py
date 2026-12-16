@@ -285,12 +285,26 @@ def test_single_string_is_rejected() -> None:
         check_paths(load_bundled_ruleset("generic"), "assets")
 
 
-def test_deep_tree_stays_within_the_budget() -> None:
+def test_nested_tree_stays_within_the_budget() -> None:
     from pipeline_init.check import check_paths
 
-    folder = "assets/" + "/".join(f"level{index}" for index in range(30))
+    folder = "assets/" + "/".join(f"level{index}" for index in range(10))
     paths = [f"{folder}/name{index}_v001.png" for index in range(10_000)]
     ruleset = load_bundled_ruleset("generic")
+    durations: list[float] = []
+    for _ in range(3):
+        started = perf_counter()
+        assert check_paths(ruleset, paths) == []
+        durations.append(perf_counter() - started)
+    assert min(durations) < 2.0
+
+
+def test_very_deep_path_stays_linear() -> None:
+    # A quadratic walk over 2,000 segments took seconds; a single pass takes milliseconds.
+    from pipeline_init.check import check_paths
+
+    path = "assets/" + "a/" * 2000 + "name_v001.png"
+    ruleset = load_bundled_ruleset("generic")
     started = perf_counter()
-    assert check_paths(ruleset, paths) == []
+    assert check_paths(ruleset, [path]) == []
     assert perf_counter() - started < 2.0

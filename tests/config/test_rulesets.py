@@ -12,7 +12,13 @@ from hypothesis import strategies as st
 
 from pipeline_init import load
 from pipeline_init.config.project import ConfigWarning
-from pipeline_init.config.rulesets import Ruleset, RulesetError, load_ruleset, parse_ruleset
+from pipeline_init.config.rulesets import (
+    Ruleset,
+    RulesetError,
+    load_bundled_ruleset,
+    load_ruleset,
+    parse_ruleset,
+)
 from pipeline_init.config.tokens import Token, TokenKind
 from pipeline_init.frozen import FrozenDict
 
@@ -775,3 +781,12 @@ def test_ruleset_version_component_digit_limit(index: int, digits: int) -> None:
         assert error.value.source == "rules.toml"
         assert error.value.location == "ruleset.version"
         assert error.value.reason == "expected semantic version (at most 9 digits per number)"
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [("assets/backup/hero.blend", True), ("assets/backup", True), ("assets/hero.blend", False)],
+)
+def test_is_excluded_tree_covers_files_under_an_excluded_folder(path: str, expected: bool) -> None:
+    ruleset = load_bundled_ruleset("generic")
+    assert ruleset.is_excluded_tree(path) is expected

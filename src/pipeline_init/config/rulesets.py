@@ -54,6 +54,13 @@ class Ruleset:
             FrozenDict({key: tuple(value) for key, value in self.placement.items()}),
         )
 
+    def is_excluded_tree(self, path: str) -> bool:
+        """Return True if the path or one of its parent folders matches an exclusion pattern."""
+        parts = path.split("/")
+        return any(
+            _glob_matches(pattern, parts, any_prefix=True) for pattern in self._exclude_patterns
+        )
+
     def is_excluded(self, path: str) -> bool:
         """Return True if any pattern matches a project-relative POSIX file or folder path."""
         parts = path.split("/")
@@ -87,8 +94,11 @@ def _compile_exclude(pattern: str) -> _Glob:
     return tuple(compiled)
 
 
-def _glob_matches(glob: _Glob, parts: list[str]) -> bool:
-    """Match path segments in one pass over the path, so the time stays linear in its length."""
+def _glob_matches(glob: _Glob, parts: list[str], *, any_prefix: bool = False) -> bool:
+    """Match path segments in one pass over the path, so the time stays linear in its length.
+
+    With any_prefix, matching a leading part of the path (a parent folder) also counts.
+    """
 
     def expand(states: set[int]) -> set[int]:
         # "**" may match zero segments, so a state before it also stands after it.
@@ -110,6 +120,8 @@ def _glob_matches(glob: _Glob, parts: list[str]) -> bool:
                 elif matcher.fullmatch(part) is not None:
                     following.add(state + 1)
         states = expand(following)
+        if any_prefix and len(glob) in states:
+            return True
         if not states:
             return False
     return len(glob) in states
