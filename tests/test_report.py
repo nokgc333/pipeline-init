@@ -1,0 +1,41 @@
+"""Specify the IF-003 report and its injectable UTC creation time."""
+
+from datetime import UTC, datetime, timedelta, timezone
+
+import pytest
+
+from pipeline_init import __version__
+from pipeline_init.check import Finding
+
+
+@pytest.mark.parametrize("has_findings", [False, True])
+def test_build_report(has_findings: bool) -> None:
+    """Build the exact report schema with nullable suggestions and unbaselined errors."""
+    from pipeline_init.report import build_report
+
+    findings = (
+        [Finding("PI-P001", "error", "assets/bad.txt", "wrong extension")] if has_findings else []
+    )
+    instant = datetime(2026, 12, 16, 12, 34, 56, 789, tzinfo=timezone(timedelta(hours=9)))
+    report = build_report("sample", findings, clock=lambda: instant)
+    assert report == {
+        "format": "pipeline-report",
+        "version": "1.0",
+        "tool": "pipeline-init",
+        "tool_version": __version__,
+        "project": "sample",
+        "created_at": "2026-12-16T03:34:56Z",
+        "summary": {"error": len(findings), "warning": 0, "baselined": 0},
+        "findings": [dict(vars(item), suggestion=None, baselined=False) for item in findings],
+    }
+
+
+def test_default_clock_is_current_utc() -> None:
+    """Supply a real UTC clock when the caller does not inject one."""
+    from pipeline_init.report import build_report
+
+    before = datetime.now(UTC).replace(microsecond=0)
+    report = build_report("sample", [])
+    created = str(report["created_at"])
+    parsed = datetime.strptime(created, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    assert before <= parsed <= datetime.now(UTC)
