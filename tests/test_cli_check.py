@@ -198,7 +198,7 @@ def test_output_handles_unencodable_paths_and_messages(
         assert any(character in item["message"] for item in findings)
     else:
         assert len(output.splitlines()) == 3
-        assert output.endswith("2 errors\n")
+        assert output.splitlines()[-1] == "2 errors"
         assert character not in output.replace("\n", "")
         assert ascii(character)[1:-1] in output
 
