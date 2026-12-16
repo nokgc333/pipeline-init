@@ -20,11 +20,29 @@ class Finding:
 def check_paths(ruleset: Ruleset, paths: Iterable[str]) -> list[Finding]:
     """Return sorted, deduplicated findings without accessing the file system.
 
-    Raise ValueError for malformed paths and RulesetError for a missing file template.
+    Raise TypeError for a single string, ValueError for malformed paths and RulesetError for a
+    missing file template.
     """
     rule = ruleset.templates.get("file")
     if rule is None:
         raise RulesetError(ruleset.name, "templates.file", "missing file template")
+
+    # A lone string would be read character by character and report nothing.
+    if isinstance(paths, str):
+        raise TypeError("paths must be an iterable of paths, not a single string")
+
+    excluded_folders: dict[str, bool] = {}
+
+    def is_excluded(parts: list[str]) -> bool:
+        # Folders are shared by many files, so match each one only once.
+        folder = ""
+        for part in parts[:-1]:
+            folder = f"{folder}/{part}" if folder else part
+            if folder not in excluded_folders:
+                excluded_folders[folder] = ruleset.is_excluded(folder)
+            if excluded_folders[folder]:
+                return True
+        return ruleset.is_excluded("/".join(parts))
 
     findings: list[Finding] = []
     for path in set(paths):
@@ -33,7 +51,7 @@ def check_paths(ruleset: Ruleset, paths: Iterable[str]) -> list[Finding]:
             raise ValueError(f"Invalid project-relative POSIX file path: '{path}'")
         if path == "pipeline.toml" or any(part.startswith(".") for part in parts):
             continue
-        if any(ruleset.is_excluded("/".join(parts[:end])) for end in range(1, len(parts) + 1)):
+        if is_excluded(parts):
             continue
         folder, _, name = path.rpartition("/")
         allowed = ruleset.allowed_extensions(folder)

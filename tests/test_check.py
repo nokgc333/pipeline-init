@@ -276,3 +276,21 @@ def test_check_ten_thousand_paths_within_two_seconds() -> None:
         assert len(findings) == len(paths)
         assert all(finding.rule_id == "PI-P001" for finding in findings)
     assert min(durations) < 2.0
+
+
+def test_single_string_is_rejected() -> None:
+    from pipeline_init.check import check_paths
+
+    with pytest.raises(TypeError, match="not a single string"):
+        check_paths(load_bundled_ruleset("generic"), "assets")
+
+
+def test_deep_tree_stays_within_the_budget() -> None:
+    from pipeline_init.check import check_paths
+
+    folder = "assets/" + "/".join(f"level{index}" for index in range(30))
+    paths = [f"{folder}/name{index}_v001.png" for index in range(10_000)]
+    ruleset = load_bundled_ruleset("generic")
+    started = perf_counter()
+    assert check_paths(ruleset, paths) == []
+    assert perf_counter() - started < 2.0
