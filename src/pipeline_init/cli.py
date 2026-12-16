@@ -12,7 +12,7 @@ from typing import get_args
 
 from pipeline_init import __version__
 from pipeline_init.api import load
-from pipeline_init.check import check_paths
+from pipeline_init.check import Finding, check_paths
 from pipeline_init.config.project import DCC_NAMES
 from pipeline_init.errors import ConflictError, PipelineInitError
 from pipeline_init.init import add_missing_folders, init_project
@@ -24,6 +24,7 @@ from pipeline_init.output import (
     render_json,
 )
 from pipeline_init.report import build_report
+from pipeline_init.scan import scan_project
 
 
 class ExitCode(IntEnum):
@@ -64,8 +65,11 @@ def build_parser() -> argparse.ArgumentParser:
     check = commands.add_parser("check", help="check file names and placement without writing")
     check.add_argument("--ruleset", help="bundled ruleset name or a .toml file")
     check.add_argument(
-        "paths", nargs="+", metavar="PATH", help="file paths relative to cwd or absolute"
+        "paths", nargs="*", metavar="PATH", help="file paths relative to cwd or absolute"
     )
+    check.add_argument("--stdin", action="store_true", help="read file paths from standard input")
+    check.add_argument("-z", action="store_true", help="use NUL-separated standard input")
+    check.add_argument("--all", action="store_true", help="check all project files")
     return parser
 
 
@@ -76,9 +80,44 @@ def _safe_text(text: str) -> str:
 
 
 def _check_command(
-    paths: Sequence[str], ruleset: str | None, parser: argparse.ArgumentParser
+    paths: Sequence[str],
+    ruleset: str | None,
+    parser: argparse.ArgumentParser,
+    *,
+    stdin: bool = False,
+    nul: bool = False,
+    all_files: bool = False,
 ) -> CommandResult:
     project = load(".", ruleset=ruleset)
+    if stdin:
+        buffer = getattr(sys.stdin, "buffer", None)
+        data = (
+            buffer.read().decode(sys.getfilesystemencoding(), errors="surrogateescape")
+            if buffer is not None
+            else sys.stdin.read()
+        )
+        items = data.split("\0" if nul else "\n")
+        paths = [item for raw in items if (item := raw if nul else raw.removesuffix("\r"))]
+    relative_paths = (
+        scan_project(project.root, project.ruleset)
+        if all_files
+        else _relative_paths(paths, project.root, parser)
+    )
+    # A backslash is a legal POSIX name character but not portable; report it as a finding.
+    odd = [path for path in relative_paths if "\\" in path]
+    findings = check_paths(project.ruleset, [path for path in relative_paths if path not in odd])
+    findings.extend(
+        Finding("PI-C001", "error", path, "Name contains a backslash") for path in set(odd)
+    )
+    findings.sort(key=lambda finding: (finding.path, finding.rule_id))
+    lines = [_safe_text(f"{item.path}: {item.rule_id} {item.message}") for item in findings]
+    lines.append(f"{len(findings)} errors" if findings else "No problems found")
+    return CommandResult(
+        int(bool(findings)), "\n".join(lines), build_report(project.config.name, findings)
+    )
+
+
+def _relative_paths(paths: Sequence[str], root: Path, parser: argparse.ArgumentParser) -> list[str]:
     relative_paths = []
     for argument in paths:
         path = Path(os.path.abspath(argument))
@@ -86,11 +125,11 @@ def _check_command(
         if os.path.isdir(path):
             parser.error(_safe_text(f"{argument}: pass files, not directories"))
         try:
-            relative = path.relative_to(project.root)
+            relative = path.relative_to(root)
         except ValueError:
             for ancestor in reversed(path.parents):
                 try:
-                    matches_root = os.path.samefile(ancestor, project.root)
+                    matches_root = os.path.samefile(ancestor, root)
                 except OSError:
                     continue
                 if matches_root:
@@ -100,19 +139,14 @@ def _check_command(
                 # A link into a subfolder has no ancestor that is the root; follow it.
                 resolved = Path(os.path.realpath(path.parent)) / path.name
                 try:
-                    relative = resolved.relative_to(os.path.realpath(project.root))
+                    relative = resolved.relative_to(os.path.realpath(root))
                 except ValueError:
                     parser.error(_safe_text(f"{argument}: path is outside the project root"))
         converted = relative.as_posix()
         if "\\" in converted:
             parser.error(_safe_text(f"{argument}: backslashes are not supported in file paths"))
         relative_paths.append(converted)
-    findings = check_paths(project.ruleset, relative_paths)
-    lines = [_safe_text(f"{item.path}: {item.rule_id} {item.message}") for item in findings]
-    lines.append(f"{len(findings)} errors" if findings else "No problems found")
-    return CommandResult(
-        int(bool(findings)), "\n".join(lines), build_report(project.config.name, findings)
-    )
+    return relative_paths
 
 
 def _print_output(text: str) -> None:
@@ -180,9 +214,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_usage(sys.stderr)
         return ExitCode.USAGE
     if args.command == "check":
+        if sum((bool(args.paths), args.stdin, args.all)) != 1:
+            parser.error("exactly one input source is required: PATH..., --stdin, or --all")
+        if args.z and not args.stdin:
+            parser.error("-z is only valid with --stdin")
         return run(
             "check",
-            lambda: _check_command(args.paths, args.ruleset, parser),
+            lambda: _check_command(
+                args.paths, args.ruleset, parser, stdin=args.stdin, nul=args.z, all_files=args.all
+            ),
             debug=args.debug,
             output_format=args.output_format,
         )

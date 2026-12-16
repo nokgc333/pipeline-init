@@ -66,7 +66,18 @@ pipeline-init --format json check assets/tree_model_v001.blend
 ```
 
 The first command prints `No problems found` and exits with code `0`.
-`--stdin` and `--all` are planned for a later update.
+Choose exactly one input source: `PATH...`, `--stdin`, or `--all`.
+`--stdin` reads newline-separated paths relative to the current directory or absolute paths;
+add `-z` for NUL-separated paths, preserving embedded newlines. Empty items are skipped.
+`--all` scans from the discovered project root, even when run from a subdirectory.
+It skips hidden, excluded, and symlinked directories. File symlinks are checked by name.
+An unreadable directory stops the scan with exit code `3`.
+
+For a pre-commit check, run from the Git repository root inside the project:
+
+```sh
+git diff --cached --name-only -z | pipeline-init check --stdin -z
+```
 
 ## Python API
 
@@ -105,6 +116,9 @@ Global options go before the subcommand.
 | --- | --- |
 | `init [path]` | Create a project; path defaults to `.`. Requires `--name` and `--ruleset` unless using `--add-missing`. |
 | `check [--ruleset RULESET] PATH...` | Check one or more file paths without writing. Discover the project from the current directory upwards. Paths are relative to the current directory or absolute; files need not exist. Directories and paths outside the project are rejected. |
+| `check --stdin` | Read file paths from standard input, separated by newlines. Strip one trailing CR per line and skip empty items. Cannot be combined with PATH or `--all`. |
+| `check --stdin -z` | Read NUL-separated paths instead of lines. `-z` requires `--stdin`. |
+| `check --all` | Check project files from the discovered root. Skip hidden, excluded, and symlinked directories; fail with exit code `3` if a directory cannot be listed. Cannot be combined with PATH or `--stdin`. |
 | `--name NAME` | Set the project name. |
 | `--ruleset RULESET` | Use `game-ue`, `generic`, or a TOML file path. |
 | `--dcc {houdini,unreal,blender}` | Enable a DCC in the configuration. Repeat for multiple DCCs. |

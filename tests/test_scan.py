@@ -96,3 +96,20 @@ def test_scan_symlinks(tmp_path: Path, scan: Callable[[Path, Ruleset], list[str]
     (root / "outside").symlink_to(tmp_path, target_is_directory=True)
     assert scan(root, load_bundled_ruleset("generic")) == ["dangling.png", "file.png"]
     assert target.read_bytes() == b"untouched"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_links_unknown_to_is_symlink_are_not_entered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Windows junctions answer False to is_symlink(), so the real path decides.
+    from pipeline_init.scan import scan_project
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.png").write_bytes(b"")
+    root = tmp_path / "project"
+    (root / "assets").mkdir(parents=True)
+    (root / "assets" / "junction").symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(Path, "is_symlink", lambda self: False)
+    assert scan_project(root, load_bundled_ruleset("generic")) == []

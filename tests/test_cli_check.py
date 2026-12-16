@@ -555,3 +555,17 @@ def test_all_ten_thousand_files_within_two_seconds(
         durations.append(perf_counter() - started)
         assert capsys.readouterr().out == "No problems found\n"
     assert min(durations) < 2.0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="backslash is a separator on Windows")
+def test_all_reports_a_backslash_name_instead_of_crashing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from pipeline_init.cli import main
+    from pipeline_init.init import init_project
+
+    init_project(tmp_path, "sample", "generic", [])
+    (tmp_path / "assets" / "a\\b_v001.png").write_bytes(b"")
+    monkeypatch.chdir(tmp_path)
+    assert main(["check", "--all"]) == 1
+    assert "PI-C001 Name contains a backslash" in capsys.readouterr().out
