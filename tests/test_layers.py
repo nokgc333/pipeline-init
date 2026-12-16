@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1] / "src"
 CORE = {"config", "frozen", "errors", "rollback", "schemas", "output"}
-APPLICATION = {"init", "api"}
+APPLICATION = {"init", "api", "check"}
 ENTRY = {"cli", "__main__"}
 FORBIDDEN = {"hou", "bpy", "unreal", "maya", "pymel", "pxr", "git", "pygit2", "P4"}
 # Reserved for the beta adapters; it has its own rule below.

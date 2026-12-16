@@ -3,10 +3,14 @@ exclude = ["**/backup/**", "*.blend1"]
 
 [ruleset]
 name = "generic"
-version = "0.3.0"
+version = "0.4.0"
 
 [layout]
 folders = ["assets", "exports", "docs"]
+
+[placement]
+assets = ["blend", "hip", "fbx", "usd", "abc", "png"]
+exports = ["fbx", "usd", "abc", "png"]
 
 [tokens.asset]
 kind = "name"
