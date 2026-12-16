@@ -96,18 +96,22 @@ def _check_command(
             if buffer is not None
             else sys.stdin.read()
         )
-        items = data.split("\0" if nul else "\n")
+        # A BOM would hide the first path's folder from the placement and naming rules.
+        items = data.removeprefix("\ufeff").split("\0" if nul else "\n")
         paths = [item for raw in items if (item := raw if nul else raw.removesuffix("\r"))]
     relative_paths = (
         scan_project(project.root, project.ruleset)
         if all_files
-        else _relative_paths(paths, project.root, parser)
+        else _relative_paths(paths, project.root, parser, skip_directories=stdin)
     )
     # A backslash is a legal POSIX name character but not portable; report it as a finding.
-    odd = [path for path in relative_paths if "\\" in path]
+    odd = {path for path in relative_paths if "\\" in path}
     findings = check_paths(project.ruleset, [path for path in relative_paths if path not in odd])
     findings.extend(
-        Finding("PI-C001", "error", path, "Name contains a backslash") for path in set(odd)
+        Finding("PI-C001", "error", path, "Name contains a backslash")
+        for path in odd
+        if not any(part.startswith(".") for part in path.split("/"))
+        and not project.ruleset.is_excluded_tree(path)
     )
     findings.sort(key=lambda finding: (finding.path, finding.rule_id))
     lines = [_safe_text(f"{item.path}: {item.rule_id} {item.message}") for item in findings]
@@ -117,12 +121,23 @@ def _check_command(
     )
 
 
-def _relative_paths(paths: Sequence[str], root: Path, parser: argparse.ArgumentParser) -> list[str]:
+def _relative_paths(
+    paths: Sequence[str],
+    root: Path,
+    parser: argparse.ArgumentParser,
+    *,
+    skip_directories: bool = False,
+) -> list[str]:
     relative_paths = []
     for argument in paths:
         path = Path(os.path.abspath(argument))
+        if "\0" in argument:
+            parser.error(_safe_text(f"{argument}: NUL bytes are not allowed in paths"))
         # os.path.isdir answers False for unusable names, where Path.is_dir may raise.
-        if os.path.isdir(path):
+        # A link is checked by its name; git lists links and submodules in file lists.
+        if os.path.isdir(path) and not os.path.islink(path):
+            if skip_directories:
+                continue
             parser.error(_safe_text(f"{argument}: pass files, not directories"))
         try:
             relative = path.relative_to(root)

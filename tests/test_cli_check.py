@@ -484,20 +484,55 @@ def test_stdin_uses_cwd(
     assert {item["path"] for item in findings} == {"assets/bad.txt"}
 
 
-@pytest.mark.parametrize("directory", [False, True])
-def test_stdin_rejects_invalid_paths(
-    project: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    directory: bool,
+def test_stdin_rejects_paths_outside_the_root(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Report directory and outside-root input with the existing usage diagnostics."""
-    path = project / "assets" if directory else project.parent / "outside.txt"
+    """Report outside-root input with the existing usage diagnostics."""
+    path = project.parent / "outside.txt"
     monkeypatch.setattr(sys, "stdin", io.StringIO(str(path)))
     _usage(["check", "--stdin"])
     captured = capsys.readouterr()
     assert str(path) in captured.err
-    assert ("pass files" if directory else "outside the project root") in captured.err
+    assert "outside the project root" in captured.err
+
+
+def test_stdin_skips_directories_such_as_submodules(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Git lists submodules as directories; they must not abort the whole check."""
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("assets\ndocs\nassets/ok_v001.png\n"))
+    assert main(["check", "--stdin"]) == 0
+    assert "No problems found" in capsys.readouterr().out
+
+
+def test_stdin_strips_a_byte_order_mark(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\ufeffassets/bad.txt\n"))
+    assert main(["check", "--stdin"]) == 1
+    assert "assets/bad.txt: PI-" in capsys.readouterr().out
+
+
+def test_stdin_rejects_nul_bytes_without_crashing(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("a\0b.png\n"))
+    _usage(["check", "--stdin"])
+    assert "NUL bytes are not allowed" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_stdin_checks_a_link_to_a_directory_by_name(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(project)
+    (project / "assets" / "linked.txt").symlink_to(project / "docs", target_is_directory=True)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("assets/linked.txt\n"))
+    assert main(["check", "--stdin"]) == 1
+    assert "assets/linked.txt: PI-" in capsys.readouterr().out
 
 
 def test_all_is_independent_of_cwd(
@@ -569,3 +604,18 @@ def test_all_reports_a_backslash_name_instead_of_crashing(
     monkeypatch.chdir(tmp_path)
     assert main(["check", "--all"]) == 1
     assert "PI-C001 Name contains a backslash" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="backslash is a separator on Windows")
+def test_hidden_and_excluded_backslash_names_are_not_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from pipeline_init.cli import main
+    from pipeline_init.init import init_project
+
+    init_project(tmp_path, "sample", "generic", [])
+    (tmp_path / "assets" / ".h\\x").write_bytes(b"")
+    (tmp_path / "assets" / "y\\z.blend1").write_bytes(b"")
+    monkeypatch.chdir(tmp_path)
+    assert main(["check", "--all"]) == 0
+    assert "No problems found" in capsys.readouterr().out

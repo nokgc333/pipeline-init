@@ -76,7 +76,7 @@ An unreadable directory stops the scan with exit code `3`.
 For a pre-commit check, run from the Git repository root inside the project:
 
 ```sh
-git diff --cached --name-only -z | pipeline-init check --stdin -z
+git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -z
 ```
 
 ## Python API

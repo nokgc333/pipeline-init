@@ -77,7 +77,7 @@ pipeline-init --format json check assets/tree_model_v001.blend
 コミット前の検査では、プロジェクト内のGitリポジトリのルートから実行する:
 
 ```sh
-git diff --cached --name-only -z | pipeline-init check --stdin -z
+git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -z
 ```
 
 ## Python API

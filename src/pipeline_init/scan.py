@@ -22,13 +22,17 @@ def scan_project(root: Path, ruleset: Ruleset) -> list[str]:
     paths: list[str] = []
     for directory, directories, files in os.walk(root, onerror=onerror, followlinks=False):
         current = Path(directory)
-        directories[:] = [
-            name
-            for name in directories
-            if not name.startswith(".")
-            and not _is_link(current / name)
-            and not ruleset.is_excluded_tree((current / name).relative_to(root).as_posix())
-        ]
+        try:
+            directories[:] = [
+                name
+                for name in directories
+                if not name.startswith(".")
+                and not _is_link(current / name)
+                and not ruleset.is_excluded_tree((current / name).relative_to(root).as_posix())
+            ]
+        except OSError as error:
+            # A readable but not searchable folder cannot be inspected: fail, do not skip.
+            raise PipelineInitError(str(current), "directory", str(error)) from error
         relative = current.relative_to(root)
         paths.extend((relative / name).as_posix() for name in files)
     return sorted(paths)

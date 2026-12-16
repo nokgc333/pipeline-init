@@ -113,3 +113,19 @@ def test_links_unknown_to_is_symlink_are_not_entered(
     (root / "assets" / "junction").symlink_to(outside, target_is_directory=True)
     monkeypatch.setattr(Path, "is_symlink", lambda self: False)
     assert scan_project(root, load_bundled_ruleset("generic")) == []
+
+
+def test_uninspectable_folder_is_an_error_not_a_skip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline_init.errors import PipelineInitError
+    from pipeline_init.scan import scan_project
+
+    (tmp_path / "assets" / "locked").mkdir(parents=True)
+
+    def denied(self: Path) -> bool:
+        raise PermissionError(13, "denied")
+
+    monkeypatch.setattr(Path, "is_symlink", denied)
+    with pytest.raises(PipelineInitError, match="denied"):
+        scan_project(tmp_path, load_bundled_ruleset("generic"))
