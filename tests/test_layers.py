@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1] / "src"
 CORE = {"config", "frozen", "errors", "rollback", "schemas", "output"}
-APPLICATION = {"init", "api", "check"}
+APPLICATION = {"init", "api", "check", "report"}
 ENTRY = {"cli", "__main__"}
 FORBIDDEN = {"hou", "bpy", "unreal", "maya", "pymel", "pxr", "git", "pygit2", "P4"}
 # Reserved for the beta adapters; it has its own rule below.
@@ -21,6 +21,8 @@ SUBMODULES = {
 
 
 def _layer(module: str) -> str:
+    if module == "pipeline_init.__version__":
+        return "core"
     parts = module.split(".")
     name = parts[1] if len(parts) > 1 else ""
     if name in CORE:
@@ -128,6 +130,7 @@ def test_checker_collects_all_violations() -> None:
     [
         ("__init__.py", "from .api import Project, load"),
         ("api.py", "from .config.project import load"),
+        ("report.py", "from pipeline_init import __version__"),
         ("cli.py", "from .api import load"),
         ("config/check.py", "from ..errors import PipelineInitError"),
         ("adapters/dcc.py", "from . import helper"),

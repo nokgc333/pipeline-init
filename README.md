@@ -7,10 +7,12 @@ Project scaffolding, naming-convention checks and safe version bumps for game pi
 
 ## Status
 
-Pre-alpha. Project initialization and the shared configuration reader work today.
+Pre-alpha. Project initialization, file checks, and the shared configuration reader work today.
 v1.0 is targeted for late December 2026.
 
 Implemented:
+
+- `check`: check file naming, placement, case collisions, and portability without writing files.
 
 - `init`: create folders and `pipeline.toml`, preview with `--dry-run`, or add missing folders with `--add-missing`.
 - Bundled `game-ue` and `generic` rulesets, plus custom TOML rulesets. Rulesets support naming templates, folder layouts, placement rules, and exclusion globs.
@@ -19,7 +21,7 @@ Implemented:
 - Bundled JSON Schemas for project configuration and rulesets. Runtime validation also checks constraints that schemas cannot express.
 - Safety checks, rollback on write failure, and immutable loaded configuration. No runtime dependencies; Python 3.11 or newer is required.
 
-Next: `check`, `bump`, DCC adapters for Houdini, Unreal Engine, and Blender, and `doctor` / `schema` commands.
+Next: `bump`, DCC adapters for Houdini, Unreal Engine, and Blender, and `doctor` / `schema` commands.
 DCC settings can be stored and read now; adapter-generated files are still planned.
 
 ## Quickstart
@@ -53,6 +55,19 @@ ruleset_version = "0.4.0"
 enabled = true
 ```
 
+## Check files
+
+After the quickstart, run from inside `sample-game`. Global options precede `check`.
+Only file names are checked, so these files do not need to exist.
+
+```sh
+pipeline-init check assets/tree_model_v001.blend
+pipeline-init --format json check assets/tree_model_v001.blend
+```
+
+The first command prints `No problems found` and exits with code `0`.
+`--stdin` and `--all` are planned for a later update.
+
 ## Python API
 
 Run this after the quickstart, from the same directory.
@@ -83,12 +98,13 @@ True
 
 ## CLI reference
 
-`init` is the only subcommand currently available.
-Global options go before `init`.
+`init` and `check` are available.
+Global options go before the subcommand.
 
 | Command or option | Behavior |
 | --- | --- |
 | `init [path]` | Create a project; path defaults to `.`. Requires `--name` and `--ruleset` unless using `--add-missing`. |
+| `check [--ruleset RULESET] PATH...` | Check one or more file paths without writing. Discover the project from the current directory upwards. Paths are relative to the current directory or absolute; files need not exist. Directories and paths outside the project are rejected. |
 | `--name NAME` | Set the project name. |
 | `--ruleset RULESET` | Use `game-ue`, `generic`, or a TOML file path. |
 | `--dcc {houdini,unreal,blender}` | Enable a DCC in the configuration. Repeat for multiple DCCs. |
@@ -97,16 +113,18 @@ Global options go before `init`.
 | `--format {human,json}` | Global option; default is `human`. |
 | `--debug` | Global option; show tracebacks for unexpected errors. |
 | `--version` | Show the package version. |
-| `-h`, `--help` | Show help for the CLI or `init`. |
+| `-h`, `--help` | Show help for the CLI, `init`, or `check`. |
 
 `--format json` writes one JSON document to stdout for command results and handled errors.
 It contains `schema_version`, `command`, `exit_code`, `result`, and `error`.
+For `check`, `result` is an IF-003 `pipeline-report` with a UTC creation time, summary, and findings.
+Human output lists findings followed by the error count, or `No problems found`.
 Diagnostics go to stderr. Argument errors and help use argparse text, even in JSON mode.
 
 Exit codes:
 
 - `0`: success.
-- `1`: reserved for violations found by the planned `check` command.
+- `1`: error findings from `check`.
 - `2`: invalid command usage or arguments.
 - `3`: invalid configuration or ruleset.
 - `4`: filesystem conflict; operation stopped to prevent overwrite or unsafe folder creation.

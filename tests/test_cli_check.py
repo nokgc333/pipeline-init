@@ -25,6 +25,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _usage(argv: list[str]) -> None:
+    code: int | str | None
     try:
         code = main(argv)
     except SystemExit as error:
@@ -215,3 +216,22 @@ def test_check_does_not_write(project: Path) -> None:
     before = snapshot()
     assert main(["check", "assets/bad.txt", "assets/missing.txt"]) == 1
     assert snapshot() == before
+
+
+def test_non_ascii_stays_readable_in_json_output() -> None:
+    from pipeline_init.output import render_json
+
+    assert "日本語" in render_json("init", 0, {"path": "日本語"}, None)
+    assert "\\u65e5" in render_json("init", 0, {"path": "日本語"}, None, encoding="ascii")
+    assert "\\udce9" in render_json("check", 1, {"path": "a\udce9"}, None)
+
+
+def test_over_long_name_is_reported_not_crashed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline_init.cli import main
+    from pipeline_init.init import init_project
+
+    init_project(tmp_path, "sample", "generic", [])
+    monkeypatch.chdir(tmp_path)
+    assert main(["check", "assets/" + "a" * 300 + "_v001.png"]) == 1

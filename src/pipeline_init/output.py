@@ -29,6 +29,8 @@ def render_json(
     exit_code: int,
     result: dict[str, object] | None,
     error: dict[str, str | None] | None,
+    *,
+    encoding: str = "utf-8",
 ) -> str:
     """Serialize a command outcome using the versioned output schema."""
     payload = {
@@ -38,7 +40,14 @@ def render_json(
         "result": result,
         "error": error,
     }
-    return json.dumps(payload, indent=2, ensure_ascii=False)
+    text = json.dumps(payload, indent=2, ensure_ascii=False)
+    # Keep non-ASCII text readable, but escape everything if the stream cannot encode it
+    # (lone surrogates from file names, or a narrow Windows code page).
+    try:
+        text.encode(encoding)
+    except UnicodeEncodeError:
+        return json.dumps(payload, indent=2)
+    return text
 
 
 def error_details(error: PipelineInitError) -> dict[str, str | None]:
