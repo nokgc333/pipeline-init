@@ -436,7 +436,11 @@ def test_stdin_matches_paths(
     assert main(["--format", "json", "check", "--stdin", *(["-z"] if nul else [])]) == 1
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert json.loads(captured.out) == expected
+    actual = json.loads(captured.out)
+    # The two reports may be created in different seconds.
+    for report in (actual, expected):
+        del report["result"]["created_at"]
+    assert actual == expected
 
 
 @pytest.mark.parametrize("data", [b"", b"\n\r\n\n"])
@@ -463,7 +467,9 @@ def test_stdin_odd_names(
     assert main(["--format", "json", "check", "--stdin", *(["-z"] if nul else [])]) == 1
     captured = capsys.readouterr()
     findings = json.loads(captured.out)["result"]["findings"]
-    assert {item["path"] for item in findings} == {os.fsdecode(expected)}
+    # os.fsdecode uses "surrogatepass" on Windows and cannot decode this byte.
+    decoded = expected.decode(sys.getfilesystemencoding(), "surrogateescape")
+    assert {item["path"] for item in findings} == {decoded}
     assert any(item["rule_id"] == "PI-C001" for item in findings)
     assert captured.err == ""
 
@@ -547,10 +553,13 @@ def test_all_is_independent_of_cwd(
             path.write_bytes(b"unchanged")
     assert main(["--format", "json", "check", *paths]) == 1
     expected = json.loads(capsys.readouterr().out)
+    del expected["result"]["created_at"]
     for cwd in (project, project / "docs"):
         monkeypatch.chdir(cwd)
         assert main(["--format", "json", "check", "--all"]) == 1
-        assert json.loads(capsys.readouterr().out) == expected
+        actual = json.loads(capsys.readouterr().out)
+        del actual["result"]["created_at"]
+        assert actual == expected
     assert (project / "assets/z.txt").read_bytes() == b"unchanged"
 
 
