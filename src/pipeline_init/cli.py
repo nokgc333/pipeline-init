@@ -1,6 +1,7 @@
 """Provide the command-line entry point and error boundary."""
 
 import argparse
+import errno
 import os
 import sys
 import traceback
@@ -119,7 +120,10 @@ def _print_output(text: str) -> None:
         print(text)
         if sys.stdout is not None:
             sys.stdout.flush()
-    except BrokenPipeError:
+    except OSError as error:
+        # A closed pipe is EPIPE (BrokenPipeError), but EINVAL on Windows.
+        if not isinstance(error, BrokenPipeError) and error.errno != errno.EINVAL:
+            raise
         with open(os.devnull, "w", encoding="utf-8") as stream:
             os.dup2(stream.fileno(), sys.stdout.fileno())
 

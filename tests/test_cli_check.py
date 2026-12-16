@@ -1,5 +1,6 @@
 """Specify the check command's paths, output, exit codes and read-only behavior."""
 
+import errno
 import io
 import json
 import os
@@ -199,7 +200,8 @@ def test_output_handles_unencodable_paths_and_messages(
     else:
         assert len(output.splitlines()) == 3
         assert output.splitlines()[-1] == "2 errors"
-        assert character not in output.replace("\n", "")
+        # Windows ends lines with "\r\n"; only the line ending may contain "\r".
+        assert character not in output.replace("\r\n", "\n").replace("\n", "")
         assert ascii(character)[1:-1] in output
 
 
@@ -364,3 +366,29 @@ def test_nul_byte_in_ruleset_path_is_a_config_error(tmp_path: Path) -> None:
 
     with pytest.raises(RulesetError):
         load_ruleset(tmp_path / "a\x00b.toml")
+
+
+@pytest.mark.parametrize("code", [errno.EPIPE, errno.EINVAL])
+def test_closed_pipe_errors_are_swallowed(code: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pipeline_init import cli
+
+    def closed(*_: object) -> None:
+        raise OSError(code, "closed")
+
+    stream = io.StringIO()
+    stream.fileno = lambda: 1  # type: ignore[method-assign]
+    monkeypatch.setattr(sys, "stdout", stream)
+    monkeypatch.setattr("builtins.print", closed)
+    monkeypatch.setattr(os, "dup2", lambda source, target: None)
+    cli._print_output("text")
+
+
+def test_other_output_errors_are_not_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pipeline_init import cli
+
+    def full(*_: object) -> None:
+        raise OSError(errno.ENOSPC, "disk full")
+
+    monkeypatch.setattr("builtins.print", full)
+    with pytest.raises(OSError, match="disk full"):
+        cli._print_output("text")
