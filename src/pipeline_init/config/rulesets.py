@@ -291,7 +291,8 @@ def parse_ruleset(text: str, source: str = "<string>") -> Ruleset:
 def load_ruleset(path: Path) -> Ruleset:
     try:
         text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as error:
+    # ValueError covers bad encodings and NUL bytes in the path.
+    except (OSError, ValueError) as error:
         raise RulesetError(str(path), "file", str(error)) from error
     return parse_ruleset(text, str(path))
 

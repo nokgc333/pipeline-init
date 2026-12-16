@@ -150,7 +150,8 @@ def parse_config(text: str, source: str = "<string>") -> ProjectConfig:
 def _read_config(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as error:
+    # ValueError covers bad encodings and NUL bytes in the path.
+    except (OSError, ValueError) as error:
         raise ConfigError(str(path), "file", str(error)) from error
 
 

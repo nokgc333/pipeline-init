@@ -96,7 +96,12 @@ def _check_command(
                     relative = path.relative_to(ancestor)
                     break
             else:
-                parser.error(_safe_text(f"{argument}: path is outside the project root"))
+                # A link into a subfolder has no ancestor that is the root; follow it.
+                resolved = Path(os.path.realpath(path.parent)) / path.name
+                try:
+                    relative = resolved.relative_to(os.path.realpath(project.root))
+                except ValueError:
+                    parser.error(_safe_text(f"{argument}: path is outside the project root"))
         converted = relative.as_posix()
         if "\\" in converted:
             parser.error(_safe_text(f"{argument}: backslashes are not supported in file paths"))

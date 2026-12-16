@@ -342,3 +342,25 @@ def test_missing_stdout(
         else ["init", str(project / "new"), "--name", "sample", "--ruleset", "generic"]
     )
     assert main(["--format", output_format, *args]) == int(command == "check")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_link_into_a_subfolder_is_inside_the_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from pipeline_init.cli import main
+    from pipeline_init.init import init_project
+
+    root = tmp_path / "proj"
+    init_project(root, "sample", "generic", [])
+    (tmp_path / "toassets").symlink_to(root / "assets", target_is_directory=True)
+    monkeypatch.chdir(root)
+    assert main(["check", str(tmp_path / "toassets" / "bad.txt")]) == 1
+    assert "assets/bad.txt: PI-" in capsys.readouterr().out
+
+
+def test_nul_byte_in_ruleset_path_is_a_config_error(tmp_path: Path) -> None:
+    from pipeline_init.config.rulesets import RulesetError, load_ruleset
+
+    with pytest.raises(RulesetError):
+        load_ruleset(tmp_path / "a\x00b.toml")
