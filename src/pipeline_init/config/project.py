@@ -147,8 +147,15 @@ def parse_config(text: str, source: str = "<string>") -> ProjectConfig:
     return _parse_config(text, source)
 
 
+def _read_config(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        raise ConfigError(str(path), "file", str(error)) from error
+
+
 def load_config(path: Path) -> ProjectConfig:
-    return _parse_config(path.read_text(encoding="utf-8"), str(path))
+    return _parse_config(_read_config(path), str(path))
 
 
 def find_config(start: Path) -> Path:
@@ -167,4 +174,4 @@ def load(start: Path) -> ProjectConfig:
     """Find and load the nearest project configuration from the starting path."""
     # Call _parse_config directly so the version warning still points at the caller of load.
     path = find_config(start)
-    return _parse_config(path.read_text(encoding="utf-8"), str(path))
+    return _parse_config(_read_config(path), str(path))

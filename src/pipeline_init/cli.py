@@ -70,9 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _safe_text(text: str) -> str:
     escaped = "".join(char if char.isprintable() else repr(char)[1:-1] for char in text)
-    return escaped.encode(sys.stdout.encoding or "utf-8", "backslashreplace").decode(
-        sys.stdout.encoding or "utf-8"
-    )
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    return escaped.encode(encoding, "backslashreplace").decode(encoding)
 
 
 def _check_command(
@@ -88,18 +87,36 @@ def _check_command(
         try:
             relative = path.relative_to(project.root)
         except ValueError:
-            parent_resolved = Path(os.path.realpath(path.parent)) / path.name
-            try:
-                relative = parent_resolved.relative_to(os.path.realpath(project.root))
-            except ValueError:
+            for ancestor in reversed(path.parents):
+                try:
+                    matches_root = os.path.samefile(ancestor, project.root)
+                except OSError:
+                    continue
+                if matches_root:
+                    relative = path.relative_to(ancestor)
+                    break
+            else:
                 parser.error(_safe_text(f"{argument}: path is outside the project root"))
-        relative_paths.append(relative.as_posix())
+        converted = relative.as_posix()
+        if "\\" in converted:
+            parser.error(_safe_text(f"{argument}: backslashes are not supported in file paths"))
+        relative_paths.append(converted)
     findings = check_paths(project.ruleset, relative_paths)
     lines = [_safe_text(f"{item.path}: {item.rule_id} {item.message}") for item in findings]
     lines.append(f"{len(findings)} errors" if findings else "No problems found")
     return CommandResult(
         int(bool(findings)), "\n".join(lines), build_report(project.config.name, findings)
     )
+
+
+def _print_output(text: str) -> None:
+    try:
+        print(text)
+        if sys.stdout is not None:
+            sys.stdout.flush()
+    except BrokenPipeError:
+        with open(os.devnull, "w", encoding="utf-8") as stream:
+            os.dup2(stream.fileno(), sys.stdout.fileno())
 
 
 def _print_json(
@@ -110,8 +127,8 @@ def _print_json(
     error: dict[str, str | None] | None,
 ) -> None:
     if output_format == "json":
-        encoding = sys.stdout.encoding or "utf-8"
-        print(render_json(name, exit_code, result, error, encoding=encoding))
+        encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+        _print_output(render_json(name, exit_code, result, error, encoding=encoding))
 
 
 def run(
@@ -125,7 +142,7 @@ def run(
     try:
         result = command()
         if output_format == "human" and result.text:
-            print(result.text)
+            _print_output(result.text)
         _print_json(name, output_format, result.exit_code, result.data, None)
         return result.exit_code
     except PipelineInitError as error:

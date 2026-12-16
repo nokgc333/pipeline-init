@@ -88,13 +88,16 @@ def test_paths_are_relative_to_cwd(
     assert not (project / "assets" / "bad.txt").exists()
 
 
-@pytest.mark.parametrize("kind", ["outside", "prefix-sibling", "directory", "root"])
+@pytest.mark.parametrize(
+    "kind", ["outside", "missing-parent", "prefix-sibling", "directory", "root"]
+)
 def test_reject_nonfile_or_outside_paths(
     project: Path, kind: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Name the invalid input and tell directory callers to pass files."""
     paths = {
         "outside": project.parent / "outside.txt",
+        "missing-parent": project.parent / "missing" / "outside.txt",
         "prefix-sibling": project.parent / "project-extra" / "bad.txt",
         "directory": project / "assets",
         "root": project,
@@ -235,3 +238,107 @@ def test_over_long_name_is_reported_not_crashed(
     init_project(tmp_path, "sample", "generic", [])
     monkeypatch.chdir(tmp_path)
     assert main(["check", "assets/" + "a" * 300 + "_v001.png"]) == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="backslash is a Windows separator")
+def test_backslash_path_is_usage_error(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    argument = r"assets/a\b.png"
+    _usage(["check", argument])
+    assert argument in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("inner_target", ["source", "outside", "assets/nested"])
+def test_root_alias_preserves_inner_symlinks(
+    project: Path, inner_target: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    alias = project.parent / "alias"
+    target = project.parent / "outside" if inner_target == "outside" else project / inner_target
+    target.mkdir(exist_ok=True)
+    try:
+        alias.symlink_to(project, target_is_directory=True)
+        (project / "assets" / "linked").symlink_to(target, target_is_directory=True)
+        (target / "back").symlink_to(project, target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f"symlinks unavailable: {error}")
+    relative = "assets/linked/back/assets/bad.txt"
+    reports = []
+    for root in (project, alias):
+        assert main(["--format", "json", "check", str(root / relative)]) == 1
+        reports.append(json.loads(capsys.readouterr().out)["result"]["findings"])
+    assert reports[0] == reports[1]
+    assert {item["path"] for item in reports[1]} == {relative}
+
+
+@pytest.mark.parametrize("command", ["check", "init"])
+@pytest.mark.parametrize("source", ["config", "ruleset", "ruleset_file"])
+@pytest.mark.parametrize("problem", ["utf8", "permission", "directory"])
+def test_unreadable_toml_is_configuration_error(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    source: str,
+    problem: str,
+) -> None:
+    config = project / "pipeline.toml"
+    path = config if source == "config" else project / "bad.toml"
+    if source == "ruleset_file":
+        config.write_text(
+            render_config("sample", load_bundled_ruleset("generic"), [], "bad.toml"),
+            encoding="utf-8",
+        )
+    path.write_bytes(b"\xff")
+    original = Path.read_text
+
+    def read_text(self: Path, *args: object, **kwargs: object) -> str:
+        if self == path and problem != "utf8":
+            if problem == "permission":
+                raise PermissionError("permission denied")
+            raise IsADirectoryError("is a directory")
+        return original(self, encoding="utf-8")
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    options = ["--ruleset", str(path)] if source == "ruleset" else []
+    arguments = ["check", *options, "assets/tree_v001.png"]
+    if command == "init":
+        arguments = ["init", str(project), "--add-missing", *options]
+    assert main(["--format", "json", *arguments]) == 3
+    captured = capsys.readouterr()
+    error = json.loads(captured.out)["error"]
+    assert error["source"] == str(config if source == "ruleset_file" else path)
+    assert error["location"] == ("project.ruleset_file" if source == "ruleset_file" else "file")
+    assert error["reason"]
+    assert "Traceback" not in captured.err
+
+
+@pytest.mark.parametrize("problem", ["utf8", "directory"])
+def test_init_rejects_unreadable_ruleset(
+    tmp_path: Path, problem: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "bad.toml"
+    if problem == "utf8":
+        path.write_bytes(b"\xff")
+    else:
+        path.mkdir()
+    assert (
+        main(["--format", "json", "init", str(tmp_path), "--name", "x", "--ruleset", str(path)])
+        == 3
+    )
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["source"] == str(path)
+    assert error["location"] == "file"
+    assert error["reason"]
+
+
+@pytest.mark.parametrize("output_format", ["human", "json"])
+@pytest.mark.parametrize("command", ["check", "init"])
+def test_missing_stdout(
+    project: Path, monkeypatch: pytest.MonkeyPatch, output_format: str, command: str
+) -> None:
+    monkeypatch.setattr(sys, "stdout", None)
+    args = (
+        ["check", "assets/bad.txt"]
+        if command == "check"
+        else ["init", str(project / "new"), "--name", "sample", "--ruleset", "generic"]
+    )
+    assert main(["--format", output_format, *args]) == int(command == "check")

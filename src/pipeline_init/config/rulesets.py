@@ -289,7 +289,11 @@ def parse_ruleset(text: str, source: str = "<string>") -> Ruleset:
 
 
 def load_ruleset(path: Path) -> Ruleset:
-    return parse_ruleset(path.read_text(encoding="utf-8"), str(path))
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        raise RulesetError(str(path), "file", str(error)) from error
+    return parse_ruleset(text, str(path))
 
 
 def load_bundled_ruleset(name: str) -> Ruleset:
@@ -309,10 +313,7 @@ def is_ruleset_path(value: str) -> bool:
 def resolve_ruleset(value: str) -> Ruleset:
     """Load a ruleset by bundled name or file path."""
     if is_ruleset_path(value):
-        try:
-            return load_ruleset(Path(value))
-        except OSError as error:
-            raise RulesetError(value, "file", error.strerror or str(error)) from error
+        return load_ruleset(Path(value))
     return load_bundled_ruleset(value)
 
 

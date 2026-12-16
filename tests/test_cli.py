@@ -1,4 +1,5 @@
 import json
+import os
 import runpy
 import sys
 import time
@@ -13,7 +14,7 @@ from pipeline_init.config.project import ConfigError
 from pipeline_init.config.rulesets import RulesetError, load_ruleset
 from pipeline_init.errors import PipelineInitError
 from pipeline_init.init import render_config
-from pipeline_init.output import INTERNAL_ERROR_DETAILS, CommandResult, error_details
+from pipeline_init.output import INTERNAL_ERROR_DETAILS, CommandResult, OutputFormat, error_details
 
 
 def raise_runtime_error() -> CommandResult:
@@ -357,3 +358,44 @@ def test_init_escaping_folder(tmp_path: Path, ruleset_path: Path) -> None:
     assert main(["init", str(target), "--name", "x", "--ruleset", str(ruleset_path)]) == 4
     assert list(outside.iterdir()) == []
     assert not (target / "pipeline.toml").exists()
+
+
+@pytest.mark.parametrize("output_format", ["human", "json"])
+@pytest.mark.parametrize("failure", ["write", "flush"])
+@pytest.mark.parametrize("code", [0, 1, 3, 5])
+def test_broken_stdout_preserves_exit_code(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    output_format: OutputFormat,
+    failure: str,
+    code: int,
+) -> None:
+    class ClosedPipe:
+        def write(self, text: str) -> int:
+            if failure == "write":
+                raise BrokenPipeError
+            return len(text)
+
+        def flush(self) -> None:
+            raise BrokenPipeError
+
+        def fileno(self) -> int:
+            return stream.fileno()
+
+    def command() -> CommandResult:
+        if code == 3:
+            return raise_config_error()
+        if code == 5:
+            return raise_runtime_error()
+        return CommandResult(code, "output")
+
+    path = tmp_path / "output"
+    with path.open("w") as stream, monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", ClosedPipe())
+        assert run("check", command, output_format=output_format, debug=True) == code
+        if code in {0, 1} or output_format == "json":
+            os.write(stream.fileno(), b"discarded")
+    assert path.read_bytes() == b""
+    captured = capsys.readouterr()
+    assert "BrokenPipeError" not in captured.err
