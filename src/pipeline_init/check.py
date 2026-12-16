@@ -9,6 +9,7 @@ from pipeline_init.config.rulesets import Ruleset, RulesetError
 
 _DISALLOWED_CHARACTER = re.compile(r"[^A-Za-z0-9_.-]")
 _MAX_PATH_LENGTH = 200
+_SHOWN_VARIANTS = 5
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,13 @@ class Finding:
     severity: str
     path: str
     message: str
+
+
+def _summarize(names: list[str]) -> str:
+    """List the first few names, quoted, and count the rest."""
+    shown = ", ".join(map(repr, names[:_SHOWN_VARIANTS]))
+    hidden = len(names) - _SHOWN_VARIANTS
+    return f"{shown} and {hidden} more" if hidden > 0 else shown
 
 
 def _case_findings(paths: list[str]) -> list[Finding]:
@@ -48,19 +56,16 @@ def _case_findings(paths: list[str]) -> list[Finding]:
         parent = parents[-1] if parents else 0
         path_nodes[path] = (*parents, add(parent, name))
 
-    collisions = {node: names for node, names in variants.items() if len(names) > 1}
+    # Summarised once per node: listing every variant in every message would be quadratic.
+    collisions = {
+        node: _summarize(sorted(names)) for node, names in variants.items() if len(names) > 1
+    }
     findings = []
     for path, positions in path_nodes.items():
-        names = {name for node in positions for name in collisions.get(node, ())}
-        if names:
-            findings.append(
-                Finding(
-                    "PI-K001",
-                    "error",
-                    path,
-                    f"Names differ only in case: {', '.join(sorted(names))}",
-                )
-            )
+        summaries = [collisions[node] for node in positions if node in collisions]
+        if summaries:
+            message = f"Names differ only in case: {'; '.join(summaries)}"
+            findings.append(Finding("PI-K001", "error", path, message))
     return findings
 
 

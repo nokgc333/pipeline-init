@@ -496,3 +496,20 @@ def test_length_check_handles_two_thousand_segments_within_two_seconds() -> None
         (path, "PI-L001", "error")
     ]
     assert elapsed < 2.0
+
+
+def test_many_case_variants_are_summarised_and_stay_fast() -> None:
+    # 4,000 names differing only in case must not build 4,000 messages of 4,000 names each.
+    from pipeline_init.check import check_paths
+
+    ruleset = replace(load_bundled_ruleset("generic"), placement={})
+    names = [
+        "".join(letter.upper() if index >> bit & 1 else letter for bit, letter in enumerate(word))
+        for word in ["abcdefghijkl"]
+        for index in range(4_000)
+    ]
+    started = perf_counter()
+    findings = check_paths(ruleset, [f"docs/{name}.txt" for name in names])
+    assert perf_counter() - started < 2.0
+    assert len(findings) == 4_000
+    assert findings[0].message.endswith("and 3995 more")
