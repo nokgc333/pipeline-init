@@ -306,7 +306,8 @@ def test_very_deep_path_stays_linear() -> None:
     path = "assets/" + "a/" * 2000 + "name_v001.png"
     ruleset = load_bundled_ruleset("generic")
     started = perf_counter()
-    assert check_paths(ruleset, [path]) == []
+    # The path is far over the length limit, so only that rule reports it.
+    assert [finding.rule_id for finding in check_paths(ruleset, [path])] == ["PI-L001"]
     assert perf_counter() - started < 2.0
 
 
