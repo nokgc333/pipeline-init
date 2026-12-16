@@ -6,6 +6,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from time import perf_counter
 
 import pytest
 
@@ -392,3 +393,165 @@ def test_other_output_errors_are_not_hidden(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr("builtins.print", full)
     with pytest.raises(OSError, match="disk full"):
         cli._print_output("text")
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--stdin", "assets/a.png"],
+        ["--all", "assets/a.png"],
+        ["--stdin", "--all"],
+        ["--stdin", "--all", "assets/a.png"],
+        ["-z", "assets/a.png"],
+        ["--all", "-z"],
+        ["-z"],
+    ],
+)
+def test_check_input_sources_are_exclusive(project: Path, options: list[str]) -> None:
+    """Require exactly one input source and restrict NUL mode to standard input."""
+    _usage(["check", *options])
+
+
+@pytest.mark.parametrize("nul", [False, True])
+@pytest.mark.parametrize("text_only", [False, True])
+def test_stdin_matches_paths(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    nul: bool,
+    text_only: bool,
+) -> None:
+    """Decode bytes or text, skip empties, preserve spaces and deduplicate like PATH input."""
+    paths = ["assets/z.txt", "assets/a bad.png", "assets/tree_v001.png", "assets/z.txt"]
+    assert main(["--format", "json", "check", *paths]) == 1
+    expected = json.loads(capsys.readouterr().out)
+    separator = "\x00" if nul else "\r\n"
+    data = separator + separator.join(paths) + separator * 2
+    stream = (
+        io.StringIO(data)
+        if text_only
+        else io.TextIOWrapper(io.BytesIO(os.fsencode(data)), encoding="ascii")
+    )
+    monkeypatch.setattr(sys, "stdin", stream)
+    assert main(["--format", "json", "check", "--stdin", *(["-z"] if nul else [])]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert json.loads(captured.out) == expected
+
+
+@pytest.mark.parametrize("data", [b"", b"\n\r\n\n"])
+def test_stdin_empty_items(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], data: bytes
+) -> None:
+    """Accept an empty stream as an explicitly selected input source."""
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
+    assert main(["check", "--stdin"]) == 0
+    assert capsys.readouterr().out == "No problems found\n"
+
+
+@pytest.mark.parametrize("nul", [False, True])
+def test_stdin_odd_names(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], nul: bool
+) -> None:
+    """Use filesystem surrogateescape and strip exactly one CR only in newline mode."""
+    data = b"assets/bad\xff.png\r\n" if nul else b"assets/bad\xff.png\r\r\n"
+    if nul:
+        data += b"\x00\x00"
+    name = data.split(b"\x00" if nul else b"\n")[0]
+    expected = name if nul else name.removesuffix(b"\r")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data), encoding="ascii"))
+    assert main(["--format", "json", "check", "--stdin", *(["-z"] if nul else [])]) == 1
+    captured = capsys.readouterr()
+    findings = json.loads(captured.out)["result"]["findings"]
+    assert {item["path"] for item in findings} == {os.fsdecode(expected)}
+    assert any(item["rule_id"] == "PI-C001" for item in findings)
+    assert captured.err == ""
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+def test_stdin_uses_cwd(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    absolute: bool,
+) -> None:
+    """Convert absolute and relative standard input just like positional paths."""
+    monkeypatch.chdir(project / "docs")
+    path = project / "assets" / "bad.txt" if absolute else Path("../assets/bad.txt")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(str(path)))
+    assert main(["--format", "json", "check", "--stdin"]) == 1
+    findings = json.loads(capsys.readouterr().out)["result"]["findings"]
+    assert {item["path"] for item in findings} == {"assets/bad.txt"}
+
+
+@pytest.mark.parametrize("directory", [False, True])
+def test_stdin_rejects_invalid_paths(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    directory: bool,
+) -> None:
+    """Report directory and outside-root input with the existing usage diagnostics."""
+    path = project / "assets" if directory else project.parent / "outside.txt"
+    monkeypatch.setattr(sys, "stdin", io.StringIO(str(path)))
+    _usage(["check", "--stdin"])
+    captured = capsys.readouterr()
+    assert str(path) in captured.err
+    assert ("pass files" if directory else "outside the project root") in captured.err
+
+
+def test_all_is_independent_of_cwd(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Scan from the loaded root and preserve check_paths filtering and report semantics."""
+    paths = ["assets/z.txt", "exports/a.txt", "pipeline.toml", "assets/.hidden"]
+    for name in [*paths, "assets/backup/bad.txt", ".cache/bad.txt"]:
+        path = project / name
+        path.parent.mkdir(exist_ok=True)
+        if name != "pipeline.toml":
+            path.write_bytes(b"unchanged")
+    assert main(["--format", "json", "check", *paths]) == 1
+    expected = json.loads(capsys.readouterr().out)
+    for cwd in (project, project / "docs"):
+        monkeypatch.chdir(cwd)
+        assert main(["--format", "json", "check", "--all"]) == 1
+        assert json.loads(capsys.readouterr().out) == expected
+    assert (project / "assets/z.txt").read_bytes() == b"unchanged"
+
+
+def test_all_unreadable_directory(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Translate an os.walk listing error into exit three with directory details."""
+    original = os.scandir
+    blocked = project / "assets"
+
+    def scandir(path: str) -> object:
+        if Path(path) == blocked:
+            raise PermissionError(errno.EACCES, "permission denied", str(blocked))
+        return original(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    assert main(["--format", "json", "check", "--all"]) == 3
+    captured = capsys.readouterr()
+    data = json.loads(captured.out)
+    assert data["exit_code"] == 3 and data["result"] is None
+    assert data["error"]["source"] == str(blocked)
+    assert data["error"]["location"] == "directory"
+    assert "permission denied" in data["error"]["reason"].lower()
+    assert "Traceback" not in captured.err
+
+
+def test_all_ten_thousand_files_within_two_seconds(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Include discovery, loading and checks in the fastest of three timed CLI runs."""
+    for index in range(10_000):
+        (project / "assets" / f"tree{index}_v001.png").touch()
+    durations = []
+    for _ in range(3):
+        started = perf_counter()
+        assert main(["check", "--all"]) == 0
+        durations.append(perf_counter() - started)
+        assert capsys.readouterr().out == "No problems found\n"
+    assert min(durations) < 2.0
