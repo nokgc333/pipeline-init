@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from pipeline_init.config.names import NameMismatchError
+from pipeline_init.config.names import NameMismatchError, NameRule
 from pipeline_init.config.rulesets import Ruleset, RulesetError, load_bundled_ruleset
+from pipeline_init.config.templates import parse_template
+from pipeline_init.config.tokens import Token, TokenKind
 
 if TYPE_CHECKING:
     from pipeline_init.check import Finding
@@ -513,3 +515,171 @@ def test_many_case_variants_are_summarised_and_stay_fast() -> None:
     assert perf_counter() - started < 2.0
     assert len(findings) == 4_000
     assert findings[0].message.endswith("and 3995 more")
+
+
+def test_suggestion_field_preserves_frozen_constructor_compatibility() -> None:
+    """Default the final field to None and accept an explicit immutable suggestion."""
+    from pipeline_init.check import Finding
+
+    original = Finding("PI-N001", "error", "assets/Tree_v001.png", "message")
+    assert cast(Any, original).suggestion is None
+    suggested = cast(Any, Finding)(
+        "PI-N001", "error", original.path, original.message, "assets/tree_v001.png"
+    )
+    assert list(vars(suggested))[-1] == "suggestion"
+    assert suggested.suggestion == "assets/tree_v001.png"
+    with pytest.raises(FrozenInstanceError):
+        suggested.suggestion = None
+
+
+@pytest.mark.parametrize(
+    "name, candidate",
+    [
+        ("Tree_Model_v3.blend", "tree_model_v003.blend"),
+        ("Tree_model_v003.blend", "tree_model_v003.blend"),
+        ("Tree Model v003.blend", "tree_model_v003.blend"),
+        ("Tree日本語model日本語v003.blend", "tree_model_v003.blend"),
+        ("Tree!?model@@v003.blend", "tree_model_v003.blend"),
+        ("Tree\ud800model\udcffv003.blend", "tree_model_v003.blend"),
+        ("Tree_model_v1234.BLEND", "tree_model_v1234.blend"),
+    ],
+)
+def test_game_suggestion_is_verified_and_keeps_folder(name: str, candidate: str) -> None:
+    """Normalize names, collapse replacement runs and verify the full candidate path."""
+    ruleset = load_bundled_ruleset("game-ue")
+    folder = "assets/props/KeepCase"
+    path = f"{folder}/{name}"
+    findings = _check(ruleset, [path, path])
+    assert findings
+    for item in findings:
+        expected = f"{folder}/{candidate}" if item.rule_id in {"PI-N001", "PI-C001"} else None
+        assert cast(Any, item).suggestion == expected
+    assert _check(ruleset, [f"{folder}/{candidate}"]) == []
+
+
+@pytest.mark.parametrize("width", [2, 5])
+def test_suggestion_uses_version_kind_and_configured_width(width: int) -> None:
+    """Read VERSION width even when its token has a different name."""
+    tokens = (
+        Token("asset", TokenKind.NAME, pattern=r"[a-z][a-z0-9_]*"),
+        Token("revision", TokenKind.VERSION, width=width),
+    )
+    rule = NameRule.build(parse_template("{asset}_v{revision}.png"), tokens)
+    ruleset = replace(load_bundled_ruleset("generic"), tokens=tokens, templates={"file": rule})
+    findings = _check(ruleset, ["assets/Tree_v2_v3.png"])
+    candidate = f"assets/tree_v{2:0{width}d}_v{3:0{width}d}.png"
+    assert len(findings) == 1
+    assert cast(Any, findings[0]).suggestion == candidate
+    assert _check(ruleset, [candidate]) == []
+
+
+@pytest.mark.parametrize("version_kind", [TokenKind.NAME, TokenKind.NUMBER])
+def test_suggestion_without_version_token_skips_padding(version_kind: TokenKind) -> None:
+    """A token called version does not enable padding unless its kind is VERSION."""
+    version = (
+        Token("version", version_kind, width=3)
+        if version_kind is TokenKind.NUMBER
+        else Token("version", version_kind, pattern=r"[0-9]{3}")
+    )
+    tokens = (Token("asset", TokenKind.NAME), version)
+    rule = NameRule.build(parse_template("{asset}_v{version}.png"), tokens)
+    ruleset = replace(load_bundled_ruleset("generic"), tokens=tokens, templates={"file": rule})
+    findings = _check(ruleset, ["assets/Tree_v3.png"])
+    assert len(findings) == 1
+    assert cast(Any, findings[0]).suggestion is None
+
+
+@pytest.mark.parametrize("with_version", [False, True])
+def test_first_valid_candidate_wins(with_version: bool) -> None:
+    """Prefer lowercase without padding even if VERSION exists elsewhere in the ruleset."""
+    tokens = (Token("asset", TokenKind.NAME, pattern=r"[a-z][a-z0-9_]*"),)
+    rule = NameRule.build(parse_template("{asset}.png"), tokens)
+    ruleset = replace(
+        load_bundled_ruleset("generic"),
+        tokens=(*tokens, Token("revision", TokenKind.VERSION, width=5)) if with_version else tokens,
+        templates={"file": rule},
+    )
+    findings = _check(ruleset, ["assets/Tree_v3.png"])
+    assert len(findings) == 1
+    assert cast(Any, findings[0]).suggestion == "assets/tree_v3.png"
+
+
+@pytest.mark.parametrize(
+    "path, rules",
+    [
+        ("assets/props/Tree_model_v003.png", ["PI-N001", "PI-P001"]),
+        ("assets/props/Tree_unknown_v003.blend", ["PI-N001"]),
+        ("assets/props/bad folder/Tree_model_v003.blend", ["PI-C001", "PI-N001"]),
+        ("assets/props/" + "A" * 180 + "_model_v003.blend", ["PI-L001", "PI-N001"]),
+        ("assets/props/Tree__model_v003.blend", ["PI-N001"]),
+        ("assets/props/tree_model_3.blend", ["PI-N001"]),
+        ("assets/props/tree_model_v003.blend!", ["PI-C001", "PI-P001"]),
+    ],
+)
+def test_invalid_candidates_never_receive_suggestions(path: str, rules: list[str]) -> None:
+    """Reject wrong placement, tasks, folders, lengths and names still invalid after repair."""
+    findings = _check(load_bundled_ruleset("game-ue"), [path])
+    assert [item.rule_id for item in findings] == rules
+    assert all(cast(Any, item).suggestion is None for item in findings)
+
+
+@pytest.mark.parametrize(
+    "paths, rule_id",
+    [
+        (["assets/props/tree_model_v003.png"], "PI-P001"),
+        (["docs/" + "a" * 201], "PI-L001"),
+        (["docs/Tree.txt", "docs/tree.txt"], "PI-K001"),
+    ],
+)
+def test_nonrepairable_rules_have_no_suggestion(paths: list[str], rule_id: str) -> None:
+    """Keep placement, length and case-only findings free of rename suggestions."""
+    findings = _check(load_bundled_ruleset("game-ue"), paths)
+    assert findings and {item.rule_id for item in findings} == {rule_id}
+    assert all(cast(Any, item).suggestion is None for item in findings)
+
+
+def test_suggestion_cannot_equal_another_input_path() -> None:
+    """Reject an occupied candidate while keeping order, deduplication and K001 unchanged."""
+    paths = ["assets/props/Tree_model_v003.blend", "assets/props/tree_model_v003.blend"]
+    ruleset = load_bundled_ruleset("game-ue")
+    findings = _check(ruleset, iter([*paths, paths[0]]))
+    assert [(item.path, item.rule_id) for item in findings] == [
+        (paths[0], "PI-K001"),
+        (paths[0], "PI-N001"),
+        (paths[1], "PI-K001"),
+    ]
+    assert findings == _check(ruleset, reversed(paths))
+    assert all(cast(Any, item).suggestion is None for item in findings)
+
+
+def test_case_collision_does_not_block_an_unoccupied_suggestion() -> None:
+    """Verify candidates alone and ignore K001 caused by another input's folder case."""
+    paths = ["assets/props/Keep/Tree_model_v3.blend", "assets/props/keep/other_model_v003.blend"]
+    findings = _check(load_bundled_ruleset("game-ue"), paths)
+    assert [item.rule_id for item in findings] == ["PI-K001", "PI-N001", "PI-K001"]
+    assert [cast(Any, item).suggestion for item in findings] == [
+        None,
+        "assets/props/Keep/tree_model_v003.blend",
+        None,
+    ]
+
+
+@pytest.mark.parametrize("repairable", [False, True])
+def test_ten_thousand_suggestion_checks_within_two_seconds(repairable: bool) -> None:
+    """Time three full runs for fixable N001 and unchanged P001-only workloads."""
+    ruleset = load_bundled_ruleset("game-ue")
+    names = [
+        f"Tree{index}_model_v003.blend" if repairable else f"tree{index}_model_v003.png"
+        for index in range(10_000)
+    ]
+    paths = [f"assets/props/{name}" for name in names]
+    durations = []
+    for _ in range(3):
+        started = perf_counter()
+        findings = _check(ruleset, paths)
+        durations.append(perf_counter() - started)
+    assert min(durations) < 2.0
+    assert len(findings) == len(paths)
+    assert {item.rule_id for item in findings} == {"PI-N001" if repairable else "PI-P001"}
+    for item in findings:
+        assert cast(Any, item).suggestion == (item.path.lower() if repairable else None)

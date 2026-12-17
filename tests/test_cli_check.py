@@ -628,3 +628,51 @@ def test_hidden_and_excluded_backslash_names_are_not_reported(
     monkeypatch.chdir(tmp_path)
     assert main(["check", "--all"]) == 0
     assert "No problems found" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("output_format", ["human", "json"])
+def test_check_outputs_verified_suggestion(
+    project: Path, capsys: pytest.CaptureFixture[str], output_format: str
+) -> None:
+    """Expose the verified game example in JSON and directly after its human finding."""
+    path = "assets/props/Tree_Model_v3.blend"
+    candidate = "assets/props/tree_model_v003.blend"
+    (project / "pipeline.toml").write_text(
+        render_config("sample", load_bundled_ruleset("game-ue"), []), encoding="utf-8"
+    )
+    assert main(["--format", output_format, "check", "--ruleset", "game-ue", path]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    if output_format == "json":
+        findings = json.loads(captured.out)["result"]["findings"]
+        assert len(findings) == 1
+        assert findings[0]["suggestion"] == candidate
+    else:
+        lines = captured.out.splitlines()
+        assert lines[0].startswith(f"{path}: PI-N001 ")
+        assert lines[1:] == [f"  suggestion: {candidate}", "1 errors"]
+    assert not (project / path).exists()
+    assert not (project / candidate).exists()
+
+
+def test_human_suggestion_uses_safe_text(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Escape suggested paths for an ASCII terminal without writing unusual filenames."""
+    from types import SimpleNamespace
+
+    finding = SimpleNamespace(
+        path="assets/Tree_v001.png",
+        rule_id="PI-N001",
+        severity="error",
+        message="case",
+        suggestion="assets/tree\n日本語\ud800_v001.png",
+    )
+    monkeypatch.setattr("pipeline_init.cli.check_paths", lambda *_: [finding])
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding="ascii")
+    monkeypatch.setattr(sys, "stdout", stream)
+    assert main(["check", finding.path]) == 1
+    stream.flush()
+    assert buffer.getvalue().decode("ascii").splitlines()[1:] == [
+        r"  suggestion: assets/tree\n\u65e5\u672c\u8a9e\ud800_v001.png",
+        "1 errors",
+    ]

@@ -1,6 +1,7 @@
 """Specify the IF-003 report and its injectable UTC creation time."""
 
 from datetime import UTC, datetime, timedelta, timezone
+from typing import Any, cast
 
 import pytest
 
@@ -39,3 +40,17 @@ def test_default_clock_is_current_utc() -> None:
     created = str(report["created_at"])
     parsed = datetime.strptime(created, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
     assert before <= parsed <= datetime.now(UTC)
+
+
+def test_report_preserves_finding_suggestion() -> None:
+    """Serialize an explicit suggestion alongside legacy findings with null suggestions."""
+    from pipeline_init.report import build_report
+
+    candidate = "assets/tree_v001.png"
+    finding = cast(Any, Finding)("PI-N001", "error", "assets/Tree_v001.png", "case", candidate)
+    legacy = Finding("PI-P001", "error", "assets/bad.txt", "extension")
+    report = build_report("sample", [finding, legacy])
+    assert report["findings"] == [
+        dict(vars(finding), suggestion=candidate, baselined=False),
+        dict(vars(legacy), suggestion=None, baselined=False),
+    ]
