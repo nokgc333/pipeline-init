@@ -76,8 +76,13 @@ def _case_findings(paths: list[str]) -> list[Finding]:
     return findings
 
 
-def _check_paths(ruleset: Ruleset, paths: Iterable[str]) -> list[Finding]:
-    """Check paths without generating rename candidates."""
+def _check_paths(
+    ruleset: Ruleset, paths: Iterable[str], *, check_exclusions: bool = True
+) -> list[Finding]:
+    """Check paths without generating rename candidates.
+
+    A caller that has already tested the exclusions can skip them to avoid matching twice.
+    """
     rule = ruleset.templates.get("file")
     if rule is None:
         raise RulesetError(ruleset.name, "templates.file", "missing file template")
@@ -95,9 +100,9 @@ def _check_paths(ruleset: Ruleset, paths: Iterable[str]) -> list[Finding]:
         if path == "pipeline.toml" or any(part.startswith(".") for part in parts):
             continue
         folder, _, name = path.rpartition("/")
-        if folder not in excluded_folders:
+        if check_exclusions and folder not in excluded_folders:
             excluded_folders[folder] = ruleset.is_excluded_tree(folder)
-        if excluded_folders[folder] or ruleset.is_excluded(path):
+        if check_exclusions and (excluded_folders[folder] or ruleset.is_excluded(path)):
             continue
         checked.append(path)
         if len(path) > _MAX_PATH_LENGTH:
@@ -176,13 +181,16 @@ def _suggestion(ruleset: Ruleset, path: str, folded: Counter[str]) -> str | None
     folder, separator, name = path.rpartition("/")
     for candidate_name in _candidate_names(ruleset, name):
         candidate = f"{folder}{separator}{candidate_name}"
-        if candidate == path:
+        # A name that is empty, hidden or the project file would leave the checks or break them.
+        if candidate == path or not candidate_name or candidate_name.startswith("."):
+            continue
+        if candidate_name == "pipeline.toml":
             continue
         # Renaming must not create a case-only collision with another given path.
         others = folded[candidate.casefold()] - (candidate.casefold() == path.casefold())
         # An excluded candidate would silently leave the checks, so it is never offered.
         valid = others == 0 and not ruleset.is_excluded_tree(candidate)
-        if valid and not _check_paths(ruleset, [candidate]):
+        if valid and not _check_paths(ruleset, [candidate], check_exclusions=False):
             return candidate
     return None
 
