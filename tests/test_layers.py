@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1] / "src"
 CORE = {"config", "frozen", "errors", "rollback", "schemas", "output"}
-APPLICATION = {"init", "api", "check", "report", "scan", "exceptions", "baseline"}
+APPLICATION = {"init", "api", "check", "report", "scan", "exceptions", "baseline", "bump"}
 ENTRY = {"cli", "__main__"}
 FORBIDDEN = {"hou", "bpy", "unreal", "maya", "pymel", "pxr", "git", "pygit2", "P4"}
 # Reserved for the beta adapters; it has its own rule below.
@@ -107,6 +107,8 @@ def test_source_layers() -> None:
         ),
         ("exceptions.py", "from .cli import main", "application imports entry"),
         ("baseline.py", "from .cli import main", "application imports entry"),
+        ("bump.py", "from .cli import main", "application imports entry"),
+        ("config/check.py", "from ..bump import bump", "core imports application/entry"),
         (
             "config/baseline.py",
             "from ..baseline import apply_baseline",
@@ -144,6 +146,8 @@ def test_checker_collects_all_violations() -> None:
         ("api.py", "from .config.project import load"),
         ("exceptions.py", "from .config.exceptions import PathException"),
         ("baseline.py", "from .config.baseline import load_baseline"),
+        ("bump.py", "from .api import Project"),
+        ("bump.py", "from .rollback import CreatedPaths"),
         ("config/baseline.py", "from ..rollback import CreatedPaths"),
         ("config/exceptions.py", "from .rulesets import Ruleset"),
         ("report.py", "from pipeline_init import __version__"),
