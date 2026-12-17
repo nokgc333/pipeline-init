@@ -94,6 +94,16 @@ def _compile_exclude(pattern: str) -> _Glob:
     return tuple(compiled)
 
 
+def compile_glob(pattern: str) -> _Glob:
+    """Compile a validated exclusion glob for repeated matching."""
+    return _compile_exclude(pattern)
+
+
+def glob_matches(pattern: _Glob, path: str) -> bool:
+    """Match an entire POSIX path using the exclusion glob syntax."""
+    return _glob_matches(pattern, path.split("/"))
+
+
 def _glob_matches(glob: _Glob, parts: list[str], *, any_prefix: bool = False) -> bool:
     """Match path segments in one pass over the path, so the time stays linear in its length.
 
@@ -127,26 +137,32 @@ def _glob_matches(glob: _Glob, parts: list[str], *, any_prefix: bool = False) ->
     return len(glob) in states
 
 
+def glob_validation_reason(pattern: str) -> str | None:
+    """Return the validation error for a project-relative exclusion glob, if any."""
+    segments = pattern.split("/")
+    reason = None
+    if not pattern:
+        reason = "empty pattern"
+    elif pattern.startswith("/"):
+        reason = "leading / is not allowed"
+    elif "\\" in pattern:
+        reason = "backslash is not allowed"
+    elif "" in segments:
+        reason = "empty segment"
+    elif any(segment in {".", ".."} for segment in segments):
+        reason = ". and .. segments are not allowed"
+    elif any("**" in segment and segment != "**" for segment in segments):
+        reason = "** must be a whole segment"
+    return reason
+
+
 def _read_exclude(data: object, source: str) -> tuple[str, ...]:
     if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
         raise RulesetError(source, "exclude", "expected array of strings")
     seen: set[str] = set()
     for index, pattern in enumerate(data):
-        segments = pattern.split("/")
-        reason = None
-        if not pattern:
-            reason = "empty pattern"
-        elif pattern.startswith("/"):
-            reason = "leading / is not allowed"
-        elif "\\" in pattern:
-            reason = "backslash is not allowed"
-        elif "" in segments:
-            reason = "empty segment"
-        elif any(segment in {".", ".."} for segment in segments):
-            reason = ". and .. segments are not allowed"
-        elif any("**" in segment and segment != "**" for segment in segments):
-            reason = "** must be a whole segment"
-        elif pattern in seen:
+        reason = glob_validation_reason(pattern)
+        if reason is None and pattern in seen:
             reason = "duplicate pattern"
         if reason is not None:
             raise RulesetError(source, "exclude", f"exclude[{index}]: {reason}")

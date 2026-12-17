@@ -91,6 +91,36 @@ pipeline-init check assets/props/Tree_Model_v3.blend
 git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -z
 ```
 
+## 例外
+
+プロジェクトルートの `pipeline.toml` と同じ場所に `pipeline-exceptions.toml` を作成する:
+
+```toml
+[[exception]]
+path = "source/vendor/**"
+rule = "PI-N001"
+reason = "Marketplace asset"
+approver = "TA name"
+# 期限日は当日を含む。期限なしにする場合は expires を省略する。
+# expires = 2027-03-31
+```
+
+```sh
+pipeline-init check source/vendor/Tree_Model_v3.blend
+```
+
+`game-ue` では、このファイルが無いと同じコマンドは `PI-N001` を報告し、有ると
+`No problems found` と表示する。
+ファイルがなければ例外なしとして扱う。パスはルールセットの `exclude` と同じ
+POSIXグロブ構文で、パス全体と照合する。子孫には `dir/**` を使う。
+各項目は指定したルール（`PI-N001`・`PI-P001`・`PI-C001`・`PI-L001`・`PI-K001`）だけを抑制する。
+ほかの違反は表示されたままになる。
+`reason` と `approver` には空白以外の文字が必要。未レビューの項目は元の違反を残し、
+エラー `PI-X001` を追加する。承認者は記録された名前であり、認証された本人情報ではない。
+任意の `expires` はTOMLの日付型で指定する。当日まで有効で、翌日以降は違反が再表示される。
+使われなかった有効な例外は、`check --all` のときだけ警告 `PI-X002` になる。
+警告は通常出力とJSONの両方に含まれ、警告だけなら終了コード `0` を返す。
+
 ## Python API
 
 クイックスタート後、同じディレクトリから実行する。

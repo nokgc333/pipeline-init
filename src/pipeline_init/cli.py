@@ -6,6 +6,7 @@ import os
 import sys
 import traceback
 from collections.abc import Callable, Sequence
+from datetime import date
 from enum import IntEnum
 from pathlib import Path
 from typing import get_args
@@ -13,8 +14,10 @@ from typing import get_args
 from pipeline_init import __version__
 from pipeline_init.api import load
 from pipeline_init.check import Finding, check_paths
+from pipeline_init.config.exceptions import EXCEPTIONS_FILENAME, load_exceptions
 from pipeline_init.config.project import DCC_NAMES
 from pipeline_init.errors import ConflictError, PipelineInitError
+from pipeline_init.exceptions import apply_exceptions
 from pipeline_init.init import add_missing_folders, init_project
 from pipeline_init.output import (
     INTERNAL_ERROR_DETAILS,
@@ -87,8 +90,10 @@ def _check_command(
     stdin: bool = False,
     nul: bool = False,
     all_files: bool = False,
+    today: date | None = None,
 ) -> CommandResult:
     project = load(".", ruleset=ruleset)
+    exceptions = load_exceptions(project.root / EXCEPTIONS_FILENAME)
     if stdin:
         buffer = getattr(sys.stdin, "buffer", None)
         data = (
@@ -113,15 +118,26 @@ def _check_command(
         if not any(part.startswith(".") for part in path.split("/"))
         and not project.ruleset.is_excluded_tree(path)
     )
-    findings.sort(key=lambda finding: (finding.path, finding.rule_id))
+    findings = apply_exceptions(
+        findings,
+        exceptions,
+        today=today if today is not None else date.today(),
+        all_files=all_files,
+    )
     lines = []
     for item in findings:
         lines.append(_safe_text(f"{item.path}: {item.rule_id} {item.message}"))
         if item.suggestion is not None:
             lines.append(_safe_text(f"  suggestion: {item.suggestion}"))
-    lines.append(f"{len(findings)} errors" if findings else "No problems found")
+    errors = sum(item.severity == "error" for item in findings)
+    warnings = sum(item.severity == "warning" for item in findings)
+    lines.append(
+        f"{errors} errors, {warnings} warnings"
+        if warnings
+        else (f"{errors} errors" if errors else "No problems found")
+    )
     return CommandResult(
-        int(bool(findings)), "\n".join(lines), build_report(project.config.name, findings)
+        int(errors > 0), "\n".join(lines), build_report(project.config.name, findings)
     )
 
 

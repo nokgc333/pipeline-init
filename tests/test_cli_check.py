@@ -783,3 +783,21 @@ def test_exceptions_apply_after_backslash_findings(
     monkeypatch.setattr("pipeline_init.cli.scan_project", lambda *_: ["assets/a\\b.png"])
     assert main(["check", "--all"]) == 0
     assert capsys.readouterr().out == "No problems found\n"
+
+
+@pytest.mark.parametrize(("day", "exit_code"), [(31, 0), (30, 1)])
+def test_check_exception_expiry_uses_injected_today(
+    project: Path, day: int, exit_code: int
+) -> None:
+    """Use a fixed check date to verify inclusive expiry through the CLI command handler."""
+    from datetime import date
+
+    from pipeline_init.cli import _check_command, build_parser
+
+    (project / "pipeline-exceptions.toml").write_text(
+        '[[exception]]\npath = "assets/**"\nrule = "PI-N001"\n'
+        f'reason = "Vendor"\napprover = "TA"\nexpires = 2027-03-{day}\n',
+        encoding="utf-8",
+    )
+    result = _check_command(["assets/Tree_v001.png"], None, build_parser(), today=date(2027, 3, 31))
+    assert result.exit_code == exit_code

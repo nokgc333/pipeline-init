@@ -90,6 +90,37 @@ For a pre-commit check, run from the Git repository root inside the project:
 git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -z
 ```
 
+## Exceptions
+
+Create `pipeline-exceptions.toml` beside `pipeline.toml` in the project root:
+
+```toml
+[[exception]]
+path = "source/vendor/**"
+rule = "PI-N001"
+reason = "Marketplace asset"
+approver = "TA name"
+# Optional inclusive expiry; omit it for an exception without an expiry.
+# expires = 2027-03-31
+```
+
+```sh
+pipeline-init check source/vendor/Tree_Model_v3.blend
+```
+
+With `game-ue`, the same command reports `PI-N001` without this file and prints
+`No problems found` with it.
+An absent file means no exceptions. Paths use the same POSIX glob syntax as ruleset
+`exclude`; matching covers the full path, so use `dir/**` for descendants.
+Each entry can suppress only its selected rule: `PI-N001`, `PI-P001`, `PI-C001`,
+`PI-L001`, or `PI-K001`. Other violations remain visible.
+Both `reason` and `approver` must contain non-whitespace text; an unreviewed entry
+keeps the original violation and adds error `PI-X001`.
+The approver is a recorded name, not an authenticated identity.
+An optional TOML local date `expires` is valid through that day; afterward, violations return.
+Only `check --all` reports unused active exceptions as warning `PI-X002`.
+Warnings appear in human and JSON output; warnings alone exit with code `0`.
+
 ## Python API
 
 Run this after the quickstart, from the same directory.
