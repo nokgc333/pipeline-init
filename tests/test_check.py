@@ -567,7 +567,8 @@ def test_suggestion_uses_version_kind_and_configured_width(width: int) -> None:
     rule = NameRule.build(parse_template("{asset}_v{revision}.png"), tokens)
     ruleset = replace(load_bundled_ruleset("generic"), tokens=tokens, templates={"file": rule})
     findings = _check(ruleset, ["assets/Tree_v2_v3.png"])
-    candidate = f"assets/tree_v{2:0{width}d}_v{3:0{width}d}.png"
+    # Only the last marker is the version; "v2" may belong to the asset name.
+    candidate = f"assets/tree_v2_v{3:0{width}d}.png"
     assert len(findings) == 1
     assert cast(Any, findings[0]).suggestion == candidate
     assert _check(ruleset, [candidate]) == []
@@ -700,3 +701,40 @@ def test_suggestion_for_a_case_only_difference_is_allowed() -> None:
     ruleset = load_bundled_ruleset("game-ue")
     findings = check_paths(ruleset, ["assets/props/Chair_model_v003.blend"])
     assert findings[0].suggestion == "assets/props/chair_model_v003.blend"
+
+
+def test_names_that_would_get_the_same_suggestion_get_none() -> None:
+    from pipeline_init.check import check_paths
+
+    ruleset = load_bundled_ruleset("generic")
+    paths = ["assets/Rock_v1.blend", "assets/rock_v1.blend", "assets/Rock_V1.blend"]
+    assert {item.suggestion for item in check_paths(ruleset, paths)} == {None}
+
+
+def test_excluded_candidates_are_not_suggested() -> None:
+    from pipeline_init.check import check_paths
+
+    # "foo.blend1" would be excluded by the bundled "*.blend1" pattern and leave the checks.
+    findings = check_paths(load_bundled_ruleset("generic"), ["assets/Foo.BLEND1"])
+    assert findings
+    assert all(item.suggestion is None for item in findings)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Rev3_v1.blend", "assets/rev3_v001.blend"),
+        ("Mov2_V1.blend", "assets/mov2_v001.blend"),
+        ("Ünï_v1.blend", "assets/uni_v001.blend"),
+        ("İstanbul_v1.blend", "assets/istanbul_v001.blend"),
+        ("v1_model_v2.blend", None),
+    ],
+)
+def test_version_padding_skips_words_and_marks_are_dropped(name: str, expected: str | None) -> None:
+    from pipeline_init.check import check_paths
+
+    findings = check_paths(load_bundled_ruleset("generic"), [f"assets/{name}"])
+    assert findings
+    assert {item.suggestion for item in findings if item.rule_id in {"PI-N001", "PI-C001"}} == {
+        expected
+    }
