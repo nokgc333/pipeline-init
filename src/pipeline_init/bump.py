@@ -1,0 +1,120 @@
+"""Select the next sibling version and optionally copy the source into it."""
+
+import os
+import shutil
+from collections.abc import Iterable
+from pathlib import Path
+
+from pipeline_init.api import Project
+from pipeline_init.config.names import NameMismatchError, NameRule
+from pipeline_init.config.rulesets import RulesetError
+from pipeline_init.config.tokens import Token, TokenKind, unsafe_path_reason
+from pipeline_init.errors import BumpInputError, ConflictError
+from pipeline_init.output import CommandResult
+from pipeline_init.rollback import CreatedPaths
+
+_COPY_CHUNK_SIZE = 1024 * 1024
+
+
+def _source_path(root: Path, argument: str) -> Path:
+    path = Path(argument).absolute()
+    try:
+        anchor = next(
+            (parent for parent in reversed(path.parents) if parent.resolve() == root), None
+        )
+        if anchor is None:
+            raise ValueError("path is outside the project root")
+        relative = path.relative_to(anchor)
+        current = root
+        for part in relative.parts:
+            current /= part
+            if not current.resolve().is_relative_to(root):
+                raise ValueError("path or parent resolves outside the project root")
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("source must be an existing regular file, not a symlink")
+        return path.resolve()
+    except (OSError, ValueError, RuntimeError) as error:
+        raise BumpInputError(argument, "path", str(error)) from error
+
+
+def _next_name(
+    rule: NameRule, token: Token, values: dict[str, str], siblings: Iterable[str]
+) -> tuple[str, int]:
+    maximum = int(values[token.name])
+    identity = {name: value for name, value in values.items() if name != token.name}
+    for name in siblings:
+        try:
+            parsed = rule.parse(name)
+        except NameMismatchError:
+            continue
+        if all(parsed[key] == value for key, value in identity.items()):
+            maximum = max(maximum, int(parsed[token.name]))
+    version = maximum + 1
+    digits = str(version)
+    width = token.width
+    assert width is not None
+    if len(digits) > width and token.overflow == "fail":
+        raise NameMismatchError("version overflow")
+    return rule.format({**values, token.name: digits.zfill(width)}), version
+
+
+def _sibling_names(folder: Path) -> list[str]:
+    with os.scandir(folder) as entries:
+        return [entry.name for entry in entries if entry.is_file(follow_symlinks=False)]
+
+
+def _check_target(target: Path) -> None:
+    conflict = ConflictError(str(target), "target", "already exists; nothing was written")
+    if target.exists() or target.is_symlink():
+        raise conflict
+    with os.scandir(target.parent) as entries:
+        if any(entry.name.casefold() == target.name.casefold() for entry in entries):
+            raise conflict
+
+
+def _copy(source: Path, target: Path) -> None:
+    with CreatedPaths() as paths:
+        with source.open("rb") as reader:
+            try:
+                writer = paths.create_binary_file(target)
+            except FileExistsError as error:
+                raise ConflictError(str(target), "target", "already exists") from error
+            with writer:
+                shutil.copyfileobj(reader, writer, length=_COPY_CHUNK_SIZE)
+        shutil.copymode(source, target)
+
+
+def bump(project: Project, argument: str, *, apply: bool = False) -> CommandResult:
+    """Plan a version above all matching siblings and copy only when apply is true."""
+    source = _source_path(project.root, argument)
+    rule = project.ruleset.templates.get("file")
+    if rule is None:
+        raise RulesetError(project.ruleset.name, "templates.file", "file template is not defined")
+    token = next((item for item in rule.tokens if item.kind is TokenKind.VERSION), None)
+    if token is None:
+        raise RulesetError(
+            project.ruleset.name, "templates.file", "file template has no version token"
+        )
+    try:
+        values = rule.parse(source.name)
+        name, version = _next_name(rule, token, values, _sibling_names(source.parent))
+        target = source.with_name(name)
+        relative = target.relative_to(project.root).as_posix()
+        reason = unsafe_path_reason(relative)
+        if reason is not None:
+            raise NameMismatchError(reason)
+    except NameMismatchError as error:
+        raise BumpInputError(argument, "templates.file", str(error)) from error
+    _check_target(target)
+    if apply:
+        _copy(source, target)
+    return CommandResult(
+        0,
+        f"{'Created' if apply else 'Next'}: {relative}",
+        {
+            "source": source.relative_to(project.root).as_posix(),
+            "next": relative,
+            "version": version,
+            "applied": apply,
+        },
+    )

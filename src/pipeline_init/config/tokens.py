@@ -87,6 +87,7 @@ class Token:
     pattern: str | None = None
     values: tuple[str, ...] = ()
     width: int | None = None
+    overflow: str = "grow"
 
     def __post_init__(self) -> None:
         if re.fullmatch(TOKEN_NAME_PATTERN, self.name) is None:

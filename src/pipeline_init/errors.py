@@ -13,3 +13,7 @@ class PipelineInitError(ValueError):
 
 class ConflictError(PipelineInitError):
     """Refused because the operation would overwrite something."""
+
+
+class BumpInputError(PipelineInitError):
+    """The input cannot be bumped safely."""

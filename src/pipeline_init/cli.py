@@ -14,6 +14,7 @@ from typing import get_args
 from pipeline_init import __version__
 from pipeline_init.api import load
 from pipeline_init.baseline import apply_baseline
+from pipeline_init.bump import bump
 from pipeline_init.check import Finding, check_paths
 from pipeline_init.config.baseline import (
     BASELINABLE_RULE_IDS,
@@ -23,7 +24,7 @@ from pipeline_init.config.baseline import (
 )
 from pipeline_init.config.exceptions import EXCEPTIONS_FILENAME, load_exceptions
 from pipeline_init.config.project import DCC_NAMES
-from pipeline_init.errors import ConflictError, PipelineInitError
+from pipeline_init.errors import BumpInputError, ConflictError, PipelineInitError
 from pipeline_init.exceptions import apply_exceptions
 from pipeline_init.init import add_missing_folders, init_project
 from pipeline_init.output import (
@@ -72,6 +73,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     init.add_argument("--dcc", action="append", choices=DCC_NAMES, help="enable a DCC")
     init.add_argument("--dry-run", action="store_true", help="show planned paths without writing")
+    bump_parser = commands.add_parser("bump", help="copy a file to its next version")
+    bump_parser.add_argument(
+        "path", nargs="+", metavar="PATH", help="one file path relative to cwd or absolute"
+    )
+    bump_parser.set_defaults(command_parser=bump_parser)
+    bump_parser.add_argument("--apply", action="store_true", help="create the next version")
+    bump_parser.add_argument("--ruleset", help="bundled ruleset name or a .toml file")
     check = commands.add_parser("check", help="check file names and placement without writing")
     check.add_argument("--ruleset", help="bundled ruleset name or a .toml file")
     check.add_argument(
@@ -254,6 +262,8 @@ def run(
         return result.exit_code
     except PipelineInitError as error:
         code = ExitCode.CONFLICT if isinstance(error, ConflictError) else ExitCode.INVALID_CONFIG
+        if isinstance(error, BumpInputError):
+            code = ExitCode.USAGE
         print(f"error: {error}", file=sys.stderr)
         _print_json(name, output_format, code, None, error_details(error))
         return code
@@ -277,6 +287,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command is None:
         parser.print_usage(sys.stderr)
         return ExitCode.USAGE
+    if args.command == "bump":
+        if len(args.path) != 1:
+            args.command_parser.error("exactly one PATH is required")
+        return run(
+            "bump",
+            lambda: bump(load(".", ruleset=args.ruleset), args.path[0], apply=args.apply),
+            debug=args.debug,
+            output_format=args.output_format,
+        )
     if args.command == "check":
         if sum((bool(args.paths), args.stdin, args.all)) != 1:
             parser.error("exactly one input source is required: PATH..., --stdin, or --all")

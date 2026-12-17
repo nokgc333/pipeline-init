@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from types import TracebackType
-from typing import TextIO
+from typing import BinaryIO, TextIO
 
 
 class CreatedPaths:
@@ -33,6 +33,12 @@ class CreatedPaths:
 
     def create_file(self, path: Path) -> TextIO:
         stream = path.open("x", encoding="utf-8", newline="\n")
+        self._files.append(path)
+        return stream
+
+    def create_binary_file(self, path: Path) -> BinaryIO:
+        """Exclusively create and track a binary file for rollback."""
+        stream = path.open("xb")
         self._files.append(path)
         return stream
 

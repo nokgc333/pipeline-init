@@ -204,6 +204,15 @@
                 "type": "string"
               },
               "maxItems": 0
+            },
+            "overflow": {
+              "type": "string",
+              "enum": [
+                "grow",
+                "fail"
+              ],
+              "default": "grow",
+              "description": "Bump behavior when the next version exceeds width."
             }
           },
           "additionalProperties": false,

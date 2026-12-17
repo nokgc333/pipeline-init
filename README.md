@@ -7,13 +7,14 @@ Project scaffolding, naming-convention checks and safe version bumps for game pi
 
 ## Status
 
-Pre-alpha. Project initialization, file checks, and the shared configuration reader work today.
+Pre-alpha. Project initialization, file checks, version bumps, and the shared configuration
+reader work today.
 v1.0 is targeted for late December 2026.
 
 Implemented:
 
+- `bump`: preview the next version or copy it with `--apply`.
 - `check`: check file naming, placement, case collisions, and portability without writing files.
-
 - `init`: create folders and `pipeline.toml`, preview with `--dry-run`, or add missing folders with `--add-missing`.
 - Bundled `game-ue` and `generic` rulesets, plus custom TOML rulesets. Rulesets support naming templates, folder layouts, placement rules, and exclusion globs.
 - Optional `project.ruleset_file` for custom rulesets. Loading checks the recorded ruleset name and version. A major mismatch is an error; other version differences produce a warning.
@@ -21,7 +22,7 @@ Implemented:
 - Bundled JSON Schemas for project configuration and rulesets. Runtime validation also checks constraints that schemas cannot express.
 - Safety checks, rollback on write failure, and immutable loaded configuration. No runtime dependencies; Python 3.11 or newer is required.
 
-Next: `bump`, DCC adapters for Houdini, Unreal Engine, and Blender, and `doctor` / `schema` commands.
+Next: DCC adapters for Houdini, Unreal Engine, and Blender, and `doctor` / `schema` commands.
 DCC settings can be stored and read now; adapter-generated files are still planned.
 
 ## Quickstart
@@ -150,6 +151,47 @@ Use a folder with a placement rule: `assets/vendor` has none and reports nothing
 - Only `--all` reports resolved entries as `PI-B001` warnings. Run
   `check --all --write-baseline` again to remove them.
 
+## Bump
+
+This example was run in a fresh `game-ue` project. Start in a scratch directory,
+then run:
+
+```sh
+pipeline-init init bump-demo --name bump-demo --ruleset game-ue
+cd bump-demo
+touch assets/props/tree_model_v001.blend \
+  assets/props/tree_model_v002.blend assets/props/tree_model_v003.blend
+pipeline-init bump assets/props/tree_model_v001.blend
+pipeline-init bump assets/props/tree_model_v001.blend --apply
+```
+
+```text
+Next: assets/props/tree_model_v004.blend
+Created: assets/props/tree_model_v004.blend
+```
+
+The default is a dry run. `--apply` copies v001 into v004 and keeps all source versions,
+so earlier work remains available. Only regular files in the same folder that match
+all nonversion token values count; directories and symlinks do not count.
+The next version is the largest integer version plus one, regardless of zero-padding.
+Paths are relative to the current directory or absolute; project discovery and
+`--ruleset R` resolution work as for `check`. Sources must be existing regular files,
+with no source symlink or parent resolving outside the project.
+Existing targets, including case-insensitive name collisions, are refused.
+Copies stream in 1 MiB chunks, preserve permission bits, and get a new modification time.
+A failed copy removes its partial target.
+
+In custom rulesets, only tokens with `kind = "version"` accept `overflow = "grow"`
+(the default) or `overflow = "fail"`. Names use the configured `width` as minimum
+zero-padding: after v999, grow produces v1000; fail reports `version overflow`.
+This setting affects bumping; `check` still accepts versions wider than `width`.
+
+`pipeline-init --format json bump PATH` returns `source`, `next`, `version` (an integer),
+and `applied` in the usual `result` envelope. Exit codes are `0` for success,
+`2` for an unusable input or target (including overflow), `3` for configuration or
+ruleset errors (including a file template without a version token), `4` for conflicts,
+and `5` for internal errors. Dry runs and rejected operations write nothing.
+
 ## Python API
 
 Run this after the quickstart, from the same directory.
@@ -180,11 +222,12 @@ True
 
 ## CLI reference
 
-`init` and `check` are available.
+`init`, `check`, and `bump` are available.
 Global options go before the subcommand.
 
 - `init [path]`: Create a project; path defaults to `.`. Requires `--name` and `--ruleset` unless using `--add-missing`.
 - `check [--ruleset RULESET] PATH...`: Check one or more file paths without writing. Discover the project from the current directory upwards. Paths are relative to the current directory or absolute; files need not exist. Directories and paths outside the project are rejected.
+- `bump PATH [--apply] [--ruleset R]`: Preview the next version path; `--apply` copies it.
 - `check --stdin`: Read file paths from standard input, separated by newlines. Strip one trailing CR per line and skip empty items. Cannot be combined with PATH or `--all`.
 - `check --stdin -z`: Read NUL-separated paths instead of lines. `-z` requires `--stdin`.
 - `check --all`: Check project files from the discovered root. Skip hidden, excluded, and symlinked directories; fail with exit code `3` if a directory cannot be listed. Cannot be combined with PATH or `--stdin`.
@@ -196,7 +239,7 @@ Global options go before the subcommand.
 - `--format {human,json}`: Global option; default is `human`.
 - `--debug`: Global option; show tracebacks for unexpected errors.
 - `--version`: Show the package version.
-- `-h`, `--help`: Show help for the CLI, `init`, or `check`.
+- `-h`, `--help`: Show help for the CLI, `init`, `check`, or `bump`.
 
 `--format json` writes one JSON document to stdout for command results and handled errors.
 It contains `schema_version`, `command`, `exit_code`, `result`, and `error`.
@@ -208,7 +251,7 @@ Exit codes:
 
 - `0`: success.
 - `1`: error findings from `check`.
-- `2`: invalid command usage or arguments.
+- `2`: invalid command usage or arguments, or an input that cannot be bumped.
 - `3`: invalid configuration or ruleset.
 - `4`: filesystem conflict; operation stopped to prevent overwrite or unsafe folder creation.
 - `5`: unexpected internal error.

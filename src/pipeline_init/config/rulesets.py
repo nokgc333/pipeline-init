@@ -252,13 +252,18 @@ def _build_token(name: str, data: object, source: str) -> Token:
     if not isinstance(data, dict):
         raise RulesetError(source, location, "expected table")
     for key in data:
-        if key not in {"kind", "pattern", "values", "width"}:
+        if key not in {"kind", "pattern", "values", "width", "overflow"}:
             raise RulesetError(source, f"{location}.{key}", "unknown key")
     value = data.get("kind")
     try:
         kind = TokenKind(value)
     except ValueError as error:
         raise RulesetError(source, f"{location}.kind", f"invalid kind: {value!r}") from error
+    if "overflow" in data and kind is not TokenKind.VERSION:
+        raise RulesetError(source, f"{location}.overflow", "only valid for version tokens")
+    overflow = data.get("overflow", "grow")
+    if not isinstance(overflow, str) or overflow not in ("grow", "fail"):
+        raise RulesetError(source, f"{location}.overflow", "expected 'grow' or 'fail'")
     pattern = data.get("pattern")
     if pattern is not None and not isinstance(pattern, str):
         raise RulesetError(source, f"{location}.pattern", "expected string")
@@ -269,7 +274,9 @@ def _build_token(name: str, data: object, source: str) -> Token:
     if width is not None and (isinstance(width, bool) or not isinstance(width, int)):
         raise RulesetError(source, f"{location}.width", "expected integer")
     try:
-        return Token(name, kind, pattern=pattern, values=tuple(values), width=width)
+        return Token(
+            name, kind, pattern=pattern, values=tuple(values), width=width, overflow=overflow
+        )
     except ValueError as error:
         raise RulesetError(source, location, str(error)) from error
 
