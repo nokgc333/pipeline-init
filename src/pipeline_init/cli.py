@@ -114,7 +114,11 @@ def _check_command(
         and not project.ruleset.is_excluded_tree(path)
     )
     findings.sort(key=lambda finding: (finding.path, finding.rule_id))
-    lines = [_safe_text(f"{item.path}: {item.rule_id} {item.message}") for item in findings]
+    lines = []
+    for item in findings:
+        lines.append(_safe_text(f"{item.path}: {item.rule_id} {item.message}"))
+        if item.suggestion is not None:
+            lines.append(_safe_text(f"  suggestion: {item.suggestion}"))
     lines.append(f"{len(findings)} errors" if findings else "No problems found")
     return CommandResult(
         int(bool(findings)), "\n".join(lines), build_report(project.config.name, findings)

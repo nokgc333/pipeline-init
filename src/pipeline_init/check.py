@@ -1,13 +1,17 @@
 """Check project-relative file paths against placement, naming and portability rules."""
 
 import re
+from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pipeline_init.config.names import NameMismatchError
 from pipeline_init.config.rulesets import Ruleset, RulesetError
+from pipeline_init.config.tokens import TokenKind
 
 _DISALLOWED_CHARACTER = re.compile(r"[^A-Za-z0-9_.-]")
+_REPLACEMENT_RUN = re.compile(r"[^A-Za-z0-9_.-]+")
+_VERSION_DIGITS = re.compile(r"(?<=v)[0-9]+")
 _MAX_PATH_LENGTH = 200
 _SHOWN_VARIANTS = 5
 
@@ -20,6 +24,7 @@ class Finding:
     severity: str
     path: str
     message: str
+    suggestion: str | None = None
 
 
 def _summarize(names: list[str]) -> str:
@@ -69,19 +74,11 @@ def _case_findings(paths: list[str]) -> list[Finding]:
     return findings
 
 
-def check_paths(ruleset: Ruleset, paths: Iterable[str]) -> list[Finding]:
-    """Return sorted, deduplicated findings without accessing the file system.
-
-    Raise TypeError for a single string, ValueError for malformed paths and RulesetError for a
-    missing file template.
-    """
+def _check_paths(ruleset: Ruleset, paths: Iterable[str]) -> list[Finding]:
+    """Check paths without generating rename candidates."""
     rule = ruleset.templates.get("file")
     if rule is None:
         raise RulesetError(ruleset.name, "templates.file", "missing file template")
-
-    # A lone string would be read character by character and report nothing.
-    if isinstance(paths, str):
-        raise TypeError("paths must be an iterable of paths, not a single string")
 
     # Folders are shared by many files, so each one is examined only once.
     excluded_folders: dict[str, bool] = {"": False}
@@ -156,3 +153,45 @@ def check_paths(ruleset: Ruleset, paths: Iterable[str]) -> list[Finding]:
 
     findings.extend(_case_findings(checked))
     return sorted(findings, key=lambda finding: (finding.path, finding.rule_id))
+
+
+def _candidate_names(ruleset: Ruleset, name: str) -> Iterable[str]:
+    normalized = _REPLACEMENT_RUN.sub("_", name.lower())
+    yield normalized
+    width = next((token.width for token in ruleset.tokens if token.kind is TokenKind.VERSION), None)
+    if width is not None:
+        yield _VERSION_DIGITS.sub(lambda match: match.group().zfill(width), normalized)
+
+
+def _suggestion(ruleset: Ruleset, path: str, folded: Counter[str]) -> str | None:
+    folder, separator, name = path.rpartition("/")
+    for candidate_name in _candidate_names(ruleset, name):
+        candidate = f"{folder}{separator}{candidate_name}"
+        if candidate == path:
+            continue
+        # Renaming must not create a case-only collision with another given path.
+        others = folded[candidate.casefold()] - (candidate.casefold() == path.casefold())
+        if others == 0 and not _check_paths(ruleset, [candidate]):
+            return candidate
+    return None
+
+
+def check_paths(ruleset: Ruleset, paths: Iterable[str]) -> list[Finding]:
+    """Return sorted, deduplicated findings with verified suggestions without accessing files.
+
+    Raise TypeError for a single string, ValueError for malformed paths and RulesetError for a
+    missing file template.
+    """
+    # A lone string would be read character by character and report nothing.
+    if isinstance(paths, str):
+        raise TypeError("paths must be an iterable of paths, not a single string")
+    unique_paths = set(paths)
+    findings = _check_paths(ruleset, unique_paths)
+    folded = Counter(path.casefold() for path in unique_paths)
+    suggestions: dict[str, str | None] = {}
+    for index, item in enumerate(findings):
+        if item.rule_id in {"PI-N001", "PI-C001"}:
+            if item.path not in suggestions:
+                suggestions[item.path] = _suggestion(ruleset, item.path, folded)
+            findings[index] = replace(item, suggestion=suggestions[item.path])
+    return findings

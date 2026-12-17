@@ -683,3 +683,20 @@ def test_ten_thousand_suggestion_checks_within_two_seconds(repairable: bool) -> 
     assert {item.rule_id for item in findings} == {"PI-N001" if repairable else "PI-P001"}
     for item in findings:
         assert cast(Any, item).suggestion == (item.path.lower() if repairable else None)
+
+
+def test_suggestion_avoids_a_case_only_collision_with_another_path() -> None:
+    from pipeline_init.check import check_paths
+
+    ruleset = load_bundled_ruleset("game-ue")
+    paths = ["assets/props/Chair_Model_v3.blend", "assets/props/CHAIR_model_v003.blend"]
+    suggestions = {item.path: item.suggestion for item in check_paths(ruleset, paths)}
+    assert suggestions["assets/props/Chair_Model_v3.blend"] is None
+
+
+def test_suggestion_for_a_case_only_difference_is_allowed() -> None:
+    from pipeline_init.check import check_paths
+
+    ruleset = load_bundled_ruleset("game-ue")
+    findings = check_paths(ruleset, ["assets/props/Chair_model_v003.blend"])
+    assert findings[0].suggestion == "assets/props/chair_model_v003.blend"

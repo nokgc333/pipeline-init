@@ -74,6 +74,17 @@ pipeline-init --format json check assets/tree_model_v001.blend
 ファイルへのシンボリックリンクは名前だけを検査する。
 一覧を取得できないディレクトリがあれば、終了コード `3` で停止する。
 
+たとえば `game-ue` では、次のコマンドは終了コード `1` を返し、以下の修正候補を表示する。
+候補は同じ検査に合格し、ほかの入力パスとも一致しない。ファイル名の変更は行わない。
+
+```sh
+pipeline-init check assets/props/Tree_Model_v3.blend
+```
+
+```text
+  suggestion: assets/props/tree_model_v003.blend
+```
+
 コミット前の検査では、プロジェクト内のGitリポジトリのルートから実行する:
 
 ```sh

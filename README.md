@@ -73,6 +73,17 @@ add `-z` for NUL-separated paths, preserving embedded newlines. Empty items are 
 It skips hidden, excluded, and symlinked directories. File symlinks are checked by name.
 An unreadable directory stops the scan with exit code `3`.
 
+For example, with `game-ue`, this command exits with code `1` and includes the suggestion below.
+Suggestions pass the same checks and do not match another input path. Files are not renamed.
+
+```sh
+pipeline-init check assets/props/Tree_Model_v3.blend
+```
+
+```text
+  suggestion: assets/props/tree_model_v003.blend
+```
+
 For a pre-commit check, run from the Git repository root inside the project:
 
 ```sh
