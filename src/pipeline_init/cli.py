@@ -13,7 +13,14 @@ from typing import get_args
 
 from pipeline_init import __version__
 from pipeline_init.api import load
+from pipeline_init.baseline import apply_baseline
 from pipeline_init.check import Finding, check_paths
+from pipeline_init.config.baseline import (
+    BASELINABLE_RULE_IDS,
+    BaselineEntry,
+    load_baseline,
+    write_baseline,
+)
 from pipeline_init.config.exceptions import EXCEPTIONS_FILENAME, load_exceptions
 from pipeline_init.config.project import DCC_NAMES
 from pipeline_init.errors import ConflictError, PipelineInitError
@@ -73,6 +80,11 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--stdin", action="store_true", help="read file paths from standard input")
     check.add_argument("-z", action="store_true", help="use NUL-separated standard input")
     check.add_argument("--all", action="store_true", help="check all project files")
+    baseline = check.add_mutually_exclusive_group()
+    baseline.add_argument("--no-baseline", action="store_true", help="ignore the baseline file")
+    baseline.add_argument(
+        "--write-baseline", action="store_true", help="record current violations (requires --all)"
+    )
     return parser
 
 
@@ -91,6 +103,8 @@ def _check_command(
     nul: bool = False,
     all_files: bool = False,
     today: date | None = None,
+    no_baseline: bool = False,
+    record_baseline: bool = False,
 ) -> CommandResult:
     project = load(".", ruleset=ruleset)
     exceptions = load_exceptions(project.root / EXCEPTIONS_FILENAME)
@@ -124,18 +138,33 @@ def _check_command(
         today=today if today is not None else date.today(),
         all_files=all_files,
     )
+    if record_baseline and not any(item.rule_id == "PI-X001" for item in findings):
+        entries = [
+            BaselineEntry(item.path, item.rule_id)
+            for item in findings
+            if item.severity == "error" and item.rule_id in BASELINABLE_RULE_IDS
+        ]
+        count = write_baseline(project.root, entries)
+        return CommandResult(
+            0, f"Wrote baseline with {count} entries", build_report(project.config.name, findings)
+        )
+    if not no_baseline and not record_baseline:
+        findings = apply_baseline(findings, load_baseline(project.root), all_files=all_files)
     lines = []
     for item in findings:
-        lines.append(_safe_text(f"{item.path}: {item.rule_id} {item.message}"))
-        if item.suggestion is not None:
+        suffix = " [baselined]" if item.baselined else ""
+        lines.append(_safe_text(f"{item.path}: {item.rule_id} {item.message}{suffix}"))
+        if item.suggestion is not None and not item.baselined:
             lines.append(_safe_text(f"  suggestion: {item.suggestion}"))
-    errors = sum(item.severity == "error" for item in findings)
+    errors = sum(item.severity == "error" and not item.baselined for item in findings)
     warnings = sum(item.severity == "warning" for item in findings)
-    lines.append(
-        f"{errors} errors, {warnings} warnings"
-        if warnings
-        else (f"{errors} errors" if errors else "No problems found")
-    )
+    baselined = sum(item.baselined for item in findings)
+    summary = f"{errors} errors"
+    if warnings:
+        summary += f", {warnings} warnings"
+    if baselined:
+        summary += f", {baselined} baselined"
+    lines.append(summary if findings else "No problems found")
     return CommandResult(
         int(errors > 0), "\n".join(lines), build_report(project.config.name, findings)
     )
@@ -251,12 +280,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "check":
         if sum((bool(args.paths), args.stdin, args.all)) != 1:
             parser.error("exactly one input source is required: PATH..., --stdin, or --all")
+        if args.write_baseline and not args.all:
+            parser.error("--write-baseline requires --all")
         if args.z and not args.stdin:
             parser.error("-z is only valid with --stdin")
         return run(
             "check",
             lambda: _check_command(
-                args.paths, args.ruleset, parser, stdin=args.stdin, nul=args.z, all_files=args.all
+                args.paths,
+                args.ruleset,
+                parser,
+                stdin=args.stdin,
+                nul=args.z,
+                all_files=args.all,
+                no_baseline=args.no_baseline,
+                record_baseline=args.write_baseline,
             ),
             debug=args.debug,
             output_format=args.output_format,

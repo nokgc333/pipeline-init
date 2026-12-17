@@ -22,11 +22,9 @@ def build_report(
         "project": project,
         "created_at": clock().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "summary": {
-            "error": sum(item.severity == "error" for item in findings),
+            "error": sum(item.severity == "error" and not item.baselined for item in findings),
             "warning": sum(item.severity == "warning" for item in findings),
-            "baselined": 0,
+            "baselined": sum(item.baselined for item in findings),
         },
-        "findings": [
-            dict(vars(item), suggestion=item.suggestion, baselined=False) for item in findings
-        ],
+        "findings": [dict(vars(item)) for item in findings],
     }

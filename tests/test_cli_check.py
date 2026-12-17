@@ -666,6 +666,7 @@ def test_human_suggestion_uses_safe_text(project: Path, monkeypatch: pytest.Monk
         severity="error",
         message="case",
         suggestion="assets/tree\n日本語\ud800_v001.png",
+        baselined=False,
     )
     monkeypatch.setattr("pipeline_init.cli.check_paths", lambda *_: [finding])
     buffer = io.BytesIO()

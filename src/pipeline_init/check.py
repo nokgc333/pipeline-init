@@ -27,6 +27,7 @@ class Finding:
     path: str
     message: str
     suggestion: str | None = None
+    baselined: bool = False
 
 
 def _summarize(names: list[str]) -> str:

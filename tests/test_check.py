@@ -518,7 +518,7 @@ def test_many_case_variants_are_summarised_and_stay_fast() -> None:
 
 
 def test_suggestion_field_preserves_frozen_constructor_compatibility() -> None:
-    """Default the final field to None and accept an explicit immutable suggestion."""
+    """Default the suggestion to None and accept an explicit immutable suggestion."""
     from pipeline_init.check import Finding
 
     original = Finding("PI-N001", "error", "assets/Tree_v001.png", "message")
@@ -526,7 +526,8 @@ def test_suggestion_field_preserves_frozen_constructor_compatibility() -> None:
     suggested = cast(Any, Finding)(
         "PI-N001", "error", original.path, original.message, "assets/tree_v001.png"
     )
-    assert list(vars(suggested))[-1] == "suggestion"
+    # "baselined" was added after "suggestion", so old positional calls stay valid.
+    assert list(vars(suggested))[-2:] == ["suggestion", "baselined"]
     assert suggested.suggestion == "assets/tree_v001.png"
     with pytest.raises(FrozenInstanceError):
         suggested.suggestion = None

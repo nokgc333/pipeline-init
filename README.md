@@ -122,6 +122,34 @@ An optional TOML local date `expires` is valid through that day; afterward, viol
 Only `check --all` reports unused active exceptions as warning `PI-X002`.
 Warnings appear in human and JSON output; warnings alone exit with code `0`.
 
+## Baseline
+
+Record existing violations so only new errors fail. In a fresh `game-ue` project,
+run from the project root:
+
+```sh
+touch source/Tree_Model_v3.blend
+pipeline-init check --all --write-baseline
+pipeline-init check --all
+touch source/Rock_Model_v3.blend
+pipeline-init check --all
+```
+
+The write prints `Wrote baseline with 1 entries` and exits `0`.
+The next check shows the legacy violation with `[baselined]`, prints
+`0 errors, 1 baselined`, and exits `0`. After adding the new violation,
+the final check prints `1 errors, 1 baselined` and exits `1`.
+Use a folder with a placement rule: `assets/vendor` has none and reports nothing.
+
+- Commit `.pipeline/baseline.json` to share the baseline with the team and CI.
+- Exceptions apply first; the baseline matches exact project-relative path/rule pairs.
+- `check --all --no-baseline` skips reading the baseline and reports all remaining errors.
+- `--write-baseline` requires `--all` to avoid dropping entries for unchecked files;
+  it cannot be combined with `--no-baseline`. It replaces the file safely, even when empty.
+  Incomplete exceptions (`PI-X001`) prevent writing.
+- Only `--all` reports resolved entries as `PI-B001` warnings. Run
+  `check --all --write-baseline` again to remove them.
+
 ## Python API
 
 Run this after the quickstart, from the same directory.
@@ -155,22 +183,20 @@ True
 `init` and `check` are available.
 Global options go before the subcommand.
 
-| Command or option | Behavior |
-| --- | --- |
-| `init [path]` | Create a project; path defaults to `.`. Requires `--name` and `--ruleset` unless using `--add-missing`. |
-| `check [--ruleset RULESET] PATH...` | Check one or more file paths without writing. Discover the project from the current directory upwards. Paths are relative to the current directory or absolute; files need not exist. Directories and paths outside the project are rejected. |
-| `check --stdin` | Read file paths from standard input, separated by newlines. Strip one trailing CR per line and skip empty items. Cannot be combined with PATH or `--all`. |
-| `check --stdin -z` | Read NUL-separated paths instead of lines. `-z` requires `--stdin`. |
-| `check --all` | Check project files from the discovered root. Skip hidden, excluded, and symlinked directories; fail with exit code `3` if a directory cannot be listed. Cannot be combined with PATH or `--stdin`. |
-| `--name NAME` | Set the project name. |
-| `--ruleset RULESET` | Use `game-ue`, `generic`, or a TOML file path. |
-| `--dcc {houdini,unreal,blender}` | Enable a DCC in the configuration. Repeat for multiple DCCs. |
-| `--dry-run` | Show planned paths without writing. |
-| `--add-missing` | Add missing ruleset folders to an existing project. Leave `pipeline.toml` unchanged. An optional `--ruleset` overrides resolution, but its name must match `project.ruleset`; `--name` and `--dcc` are rejected. |
-| `--format {human,json}` | Global option; default is `human`. |
-| `--debug` | Global option; show tracebacks for unexpected errors. |
-| `--version` | Show the package version. |
-| `-h`, `--help` | Show help for the CLI, `init`, or `check`. |
+- `init [path]`: Create a project; path defaults to `.`. Requires `--name` and `--ruleset` unless using `--add-missing`.
+- `check [--ruleset RULESET] PATH...`: Check one or more file paths without writing. Discover the project from the current directory upwards. Paths are relative to the current directory or absolute; files need not exist. Directories and paths outside the project are rejected.
+- `check --stdin`: Read file paths from standard input, separated by newlines. Strip one trailing CR per line and skip empty items. Cannot be combined with PATH or `--all`.
+- `check --stdin -z`: Read NUL-separated paths instead of lines. `-z` requires `--stdin`.
+- `check --all`: Check project files from the discovered root. Skip hidden, excluded, and symlinked directories; fail with exit code `3` if a directory cannot be listed. Cannot be combined with PATH or `--stdin`.
+- `--name NAME`: Set the project name.
+- `--ruleset RULESET`: Use `game-ue`, `generic`, or a TOML file path.
+- `--dcc {houdini,unreal,blender}`: Enable a DCC in the configuration. Repeat for multiple DCCs.
+- `--dry-run`: Show planned paths without writing.
+- `--add-missing`: Add missing ruleset folders to an existing project. Leave `pipeline.toml` unchanged. An optional `--ruleset` overrides resolution, but its name must match `project.ruleset`; `--name` and `--dcc` are rejected.
+- `--format {human,json}`: Global option; default is `human`.
+- `--debug`: Global option; show tracebacks for unexpected errors.
+- `--version`: Show the package version.
+- `-h`, `--help`: Show help for the CLI, `init`, or `check`.
 
 `--format json` writes one JSON document to stdout for command results and handled errors.
 It contains `schema_version`, `command`, `exit_code`, `result`, and `error`.
@@ -189,7 +215,7 @@ Exit codes:
 
 ## Safety
 
-- Existing files are never overwritten. Configuration creation uses exclusive file access.
+- Initial configuration creation uses exclusive file access. Baseline updates use atomic replacement.
 - Failed writes roll back paths created by that run. Existing paths and nonempty folders are kept; cleanup failures are attached to the error.
 - Naming and ruleset folder checks reject unsafe paths and Windows names. Planned new folders must resolve inside the project root.
 - Validated names and ruleset folder paths have UTF-8 limits of 255 bytes per segment and 4096 bytes per relative path.
