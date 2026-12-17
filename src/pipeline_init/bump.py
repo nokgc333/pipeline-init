@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -41,13 +42,21 @@ def _next_name(
     rule: NameRule, token: Token, values: dict[str, str], siblings: Iterable[str]
 ) -> tuple[str, int]:
     maximum = int(values[token.name])
-    identity = {name: value for name, value in values.items() if name != token.name}
+    # macOS stores "é" decomposed while a typed argument is usually composed, so compare
+    # token values in one normalization form.
+    identity = {
+        name: unicodedata.normalize("NFC", value)
+        for name, value in values.items()
+        if name != token.name
+    }
     for name in siblings:
         try:
             parsed = rule.parse(name)
         except NameMismatchError:
             continue
-        if all(parsed[key] == value for key, value in identity.items()):
+        if all(
+            unicodedata.normalize("NFC", parsed[key]) == value for key, value in identity.items()
+        ):
             maximum = max(maximum, int(parsed[token.name]))
     version = maximum + 1
     digits = str(version)
@@ -68,7 +77,8 @@ def _check_target(target: Path) -> None:
     if target.exists() or target.is_symlink():
         raise conflict
     with os.scandir(target.parent) as entries:
-        if any(entry.name.casefold() == target.name.casefold() for entry in entries):
+        wanted = unicodedata.normalize("NFC", target.name).casefold()
+        if any(unicodedata.normalize("NFC", entry.name).casefold() == wanted for entry in entries):
             raise conflict
 
 
@@ -107,7 +117,12 @@ def bump(project: Project, argument: str, *, apply: bool = False) -> CommandResu
         raise BumpInputError(argument, "templates.file", str(error)) from error
     _check_target(target)
     if apply:
-        _copy(source, target)
+        try:
+            _copy(source, target)
+        except PermissionError as error:
+            # An unreadable source or a read-only folder is a known cause to explain; other
+            # failures (disk full, I/O errors) stay internal. _copy removed any partial target.
+            raise BumpInputError(argument, "copy", error.strerror or str(error)) from error
     return CommandResult(
         0,
         f"{'Created' if apply else 'Next'}: {relative}",

@@ -71,3 +71,44 @@ def test_absolute_project_root_alias(tmp_path: Path) -> None:
     assert result.data is not None
     assert result.data["source"] == "assets/props/tree_model_v001.blend"
     assert result.data["next"] == "assets/props/tree_model_v002.blend"
+
+
+def test_a_decomposed_sibling_counts_for_a_composed_argument(tmp_path: Path) -> None:
+    """macOS stores names decomposed; the next version must still be above all siblings."""
+    import unicodedata
+
+    from pipeline_init.bump import _next_name
+    from pipeline_init.config.names import NameRule
+    from pipeline_init.config.templates import parse_template
+    from pipeline_init.config.tokens import Token, TokenKind
+
+    tokens = (
+        Token("asset", TokenKind.NAME, pattern=r"[^_]+"),
+        Token("version", TokenKind.VERSION, width=3),
+    )
+    rule = NameRule.build(parse_template("{asset}_v{version}.blend"), tokens)
+    composed = unicodedata.normalize("NFC", "café")
+    decomposed = unicodedata.normalize("NFD", "café")
+    values = rule.parse(f"{composed}_v001.blend")
+    name, version = _next_name(rule, tokens[1], values, [f"{decomposed}_v003.blend"])
+    assert version == 4
+    assert name.endswith("_v004.blend")
+
+
+def test_a_permission_error_is_explained_not_internal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable source or read-only folder must not become an internal error."""
+    from pipeline_init import bump as module
+    from pipeline_init.errors import BumpInputError
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    init_project(tmp_path, "sample", "game-ue", [])
+    source = tmp_path / "assets/props/tree_model_v001.blend"
+    source.touch()
+    monkeypatch.setattr(module, "_copy", refuse)
+    with pytest.raises(BumpInputError, match="Permission denied"):
+        bump(load(tmp_path), str(source), apply=True)
+    assert not (tmp_path / "assets/props/tree_model_v002.blend").exists()
