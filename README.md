@@ -111,7 +111,8 @@ pipeline-init check source/vendor/Tree_Model_v3.blend
 With `game-ue`, the same command reports `PI-N001` without this file and prints
 `No problems found` with it.
 An absent file means no exceptions. Paths use the same POSIX glob syntax as ruleset
-`exclude`; matching covers the full path, so use `dir/**` for descendants.
+`exclude`; matching covers the full path from the project root, so `Bad.blend` matches only the root file;
+use `dir/**` for descendants and `**/*.blend` for any depth.
 Each entry can suppress only its selected rule: `PI-N001`, `PI-P001`, `PI-C001`,
 `PI-L001`, or `PI-K001`. Other violations remain visible.
 Both `reason` and `approver` must contain non-whitespace text; an unreviewed entry

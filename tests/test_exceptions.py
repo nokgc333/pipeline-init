@@ -43,14 +43,15 @@ def _apply(
         ("assets/vendor", "assets/vendor/bad.png", False),
         ("assets/**/bad?.png", "assets/bad1.png", True),
         ("assets/**/bad?.png", "assets/vendor/bad1.png", True),
-        ("*.png", "assets/vendor/bad.png", True),
+        ("*.png", "assets/vendor/bad.png", False),
+        ("*.png", "bad.png", True),
         ("assets/**", "other/bad.png", False),
         ("assets/**", "Assets/bad.png", False),
         ("assets/**/bad?.png", "assets/bad12.png", False),
     ],
 )
 def test_glob_scope(pattern: str, path: str, matches: bool) -> None:
-    """Reuse exclusion glob depth and wildcard semantics with full-path matching."""
+    """Use exclusion wildcard semantics, anchored to the project root with full-path matching."""
     item = Finding("PI-N001", "error", path, "name")
     assert _apply([item], path=pattern) == ([] if matches else [item])
 
@@ -150,3 +151,27 @@ def test_ten_thousand_findings_with_fifty_exceptions() -> None:
         durations.append(perf_counter() - started)
         assert result == []
     assert min(durations) < 2.0
+
+
+@pytest.mark.parametrize(
+    ("pattern", "path", "suppressed"),
+    [
+        ("Bad.blend", "Bad.blend", True),
+        ("Bad.blend", "assets/Bad.blend", False),
+        ("*.blend", "assets/sub/Bad.blend", False),
+        ("**/*.blend", "assets/sub/Bad.blend", True),
+        ("assets/*.blend", "assets/sub/Bad.blend", False),
+    ],
+)
+def test_a_path_is_anchored_to_the_project_root(pattern: str, path: str, suppressed: bool) -> None:
+    """A pattern without a slash must not hide the same name in other folders."""
+    from datetime import date
+
+    from pipeline_init.check import Finding
+    from pipeline_init.config.exceptions import PathException
+    from pipeline_init.exceptions import apply_exceptions
+
+    finding = Finding("PI-N001", "error", path, "bad name")
+    exception = PathException(pattern, "PI-N001", "Vendor", "TA", None, 1)
+    result = apply_exceptions([finding], [exception], today=date(2027, 1, 1), all_files=False)
+    assert (result == []) is suppressed

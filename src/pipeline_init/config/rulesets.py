@@ -79,9 +79,12 @@ class Ruleset:
         return None
 
 
-def _compile_exclude(pattern: str) -> _Glob:
-    """Split a pattern into segment matchers; a pattern without "/" matches at any depth."""
-    segments = pattern.split("/") if "/" in pattern else ["**", pattern]
+def _compile_exclude(pattern: str, *, anchored: bool = False) -> _Glob:
+    """Split a pattern into segment matchers.
+
+    A pattern without "/" matches at any depth, unless it is anchored to the project root.
+    """
+    segments = pattern.split("/") if anchored or "/" in pattern else ["**", pattern]
     compiled: list[re.Pattern[str] | None] = []
     for segment in segments:
         if segment == "**":
@@ -95,8 +98,8 @@ def _compile_exclude(pattern: str) -> _Glob:
 
 
 def compile_glob(pattern: str) -> _Glob:
-    """Compile a validated exclusion glob for repeated matching."""
-    return _compile_exclude(pattern)
+    """Compile a validated glob anchored to the project root, so "a.blend" is not "x/a.blend"."""
+    return _compile_exclude(pattern, anchored=True)
 
 
 def glob_matches(pattern: _Glob, path: str) -> bool:
