@@ -139,3 +139,11 @@ def test_unreadable_file(problem: str, tmp_path: Path, monkeypatch: pytest.Monke
         module.load_exceptions(path)
     assert (caught.value.source, caught.value.location) == (str(path), "file")
     assert caught.value.reason
+
+
+def test_deeply_nested_toml_raises_a_config_error() -> None:
+    from pipeline_init.config.exceptions import parse_exceptions
+    from pipeline_init.config.project import ConfigError
+
+    with pytest.raises(ConfigError):
+        parse_exceptions("a = " + "[" * 100_000)

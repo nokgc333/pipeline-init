@@ -5,7 +5,7 @@ import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from uuid import uuid4
 
 from pipeline_init.config.project import ConfigError
@@ -30,7 +30,8 @@ def parse_baseline(text: str, source: str = "<string>") -> tuple[BaselineEntry, 
     """Validate JSON records and report invalid keys with their source."""
     try:
         data = json.loads(text)
-    except ValueError as error:
+    # Deeply nested arrays exhaust the parser's recursion limit rather than raising ValueError.
+    except (ValueError, RecursionError) as error:
         raise ConfigError(source, "syntax", str(error)) from error
     if not isinstance(data, dict):
         raise ConfigError(source, "document", "expected object")
@@ -42,7 +43,7 @@ def parse_baseline(text: str, source: str = "<string>") -> tuple[BaselineEntry, 
     version = data.get("version")
     if (
         not isinstance(version, str)
-        or re.fullmatch(r"[0-9]+\.[0-9]+", version) is None
+        or re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}", version) is None
         or int(version.split(".")[0]) != 1
     ):
         raise ConfigError(source, "version", "expected a supported N.M version (major 1)")
@@ -61,10 +62,11 @@ def parse_baseline(text: str, source: str = "<string>") -> tuple[BaselineEntry, 
                 raise ConfigError(source, f"{location}.{key}", "expected string")
         path, rule = entry["path"], entry["rule_id"]
         if (
+            # A backslash is a legal POSIX name character; PI-C001 reports such names, so they
+            # must be baselinable too.
             "\0" in path
-            or "\\" in path
             or path.startswith("/")
-            or PureWindowsPath(path).is_absolute()
+            or re.match(r"[A-Za-z]:/", path) is not None
             or any(part in {"", ".", ".."} for part in path.split("/"))
         ):
             raise ConfigError(source, f"{location}.path", "expected project-relative POSIX path")

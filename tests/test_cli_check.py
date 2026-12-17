@@ -1196,3 +1196,13 @@ def test_cli_baseline_config_error(project: Path, capsys: pytest.CaptureFixture[
     assert data["error"]["source"] == str(path)
     assert data["error"]["location"] and data["error"]["reason"]
     assert captured.err.startswith("error: ") and "Traceback" not in captured.err
+
+
+def test_write_baseline_accepts_a_backslash_name(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A backslash name is a PI-C001 finding, so it must not block recording the baseline."""
+    monkeypatch.setattr("pipeline_init.cli.scan_project", lambda *_: ["assets/a\\b.png"])
+    assert main(["check", "--all", "--write-baseline"]) == 0
+    assert main(["check", "--all"]) == 0
+    assert "[baselined]" in capsys.readouterr().out

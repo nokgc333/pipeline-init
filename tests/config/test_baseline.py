@@ -76,7 +76,6 @@ def test_empty_baseline(tmp_path: Path, present: bool) -> None:
                 "/a",
                 "C:/a",
                 "//server/share/a",
-                "a\\b",
                 "a//b",
                 "a/",
                 "./a",
@@ -191,3 +190,27 @@ def test_pipeline_component_is_a_file(tmp_path: Path) -> None:
     with pytest.raises(ConfigError) as caught:
         module.load_baseline(tmp_path)
     assert caught.value.source and caught.value.location and caught.value.reason
+
+
+def test_a_backslash_name_can_be_baselined() -> None:
+    from pipeline_init.config.baseline import BaselineEntry, parse_baseline
+
+    text = '{"format": "pipeline-baseline", "version": "1.0", "findings": ' + (
+        '[{"path": "source/a\\\\b.blend", "rule_id": "PI-C001"}]}'
+    )
+    assert parse_baseline(text) == (BaselineEntry("source/a\\b.blend", "PI-C001"),)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"format": "pipeline-baseline", "version": "' + "9" * 5000 + '.0", "findings": []}',
+        "[" * 100_000,
+    ],
+)
+def test_malformed_files_raise_a_config_error_not_an_internal_error(text: str) -> None:
+    from pipeline_init.config.baseline import parse_baseline
+    from pipeline_init.config.project import ConfigError
+
+    with pytest.raises(ConfigError):
+        parse_baseline(text)

@@ -29,7 +29,8 @@ def parse_exceptions(text: str, source: str = "<string>") -> tuple[PathException
     """Parse exceptions, raising ConfigError with the source and invalid key."""
     try:
         data = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as error:
+    # Deeply nested arrays exhaust the parser's recursion limit.
+    except (tomllib.TOMLDecodeError, RecursionError) as error:
         raise ConfigError(source, "syntax", str(error)) from error
     for key in data:
         if key != "exception":
