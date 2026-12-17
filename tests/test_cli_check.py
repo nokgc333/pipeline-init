@@ -7,6 +7,7 @@ import os
 import sys
 from pathlib import Path
 from time import perf_counter
+from typing import Any, cast
 
 import pytest
 
@@ -801,3 +802,396 @@ def test_check_exception_expiry_uses_injected_today(
     )
     result = _check_command(["assets/Tree_v001.png"], None, build_parser(), today=date(2027, 3, 31))
     assert result.exit_code == exit_code
+
+
+def _baseline_file(root: Path, pairs: list[tuple[str, str]]) -> Path:
+    path = root / ".pipeline" / "baseline.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "format": "pipeline-baseline",
+                "version": "1.0",
+                "findings": [{"path": name, "rule_id": rule} for name, rule in pairs],
+            }
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    return path
+
+
+def test_baseline_legacy_and_new_violation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Exercise the documented legacy workflow against a fresh game ruleset project."""
+    root = tmp_path / "game"
+    init_project(root, "sample", "game-ue", [])
+    monkeypatch.chdir(root)
+    (root / "source/Tree_Model_v3.blend").touch()
+    vendor = root / "assets/vendor"
+    vendor.mkdir()
+    (vendor / "Unregulated.blend").touch()
+    assert main(["check", "--all", "--write-baseline"]) == 0
+    assert capsys.readouterr().out == "Wrote baseline with 1 entries\n"
+    assert main(["check", "--all"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2
+    assert lines[0].startswith("source/Tree_Model_v3.blend: PI-N001 ")
+    assert lines[0].endswith(" [baselined]")
+    assert lines[-1] == "0 errors, 1 baselined"
+    (root / "source/Rock_Model_v3.blend").touch()
+    assert main(["check", "--all"]) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == "1 errors, 1 baselined"
+
+
+@pytest.mark.parametrize("source", ["paths", "stdin", "all"])
+def test_default_baseline_from_project_root(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    source: str,
+) -> None:
+    """Load from project.root, suppress suggestions and reserve resolved warnings for --all."""
+    _baseline_file(project, [("assets/Tree_v001.png", "PI-N001"), ("old.png", "PI-N001")])
+    (project / "assets/Tree_v001.png").touch()
+    monkeypatch.chdir(project / "docs")
+    arguments = ["../assets/Tree_v001.png"]
+    if source == "stdin":
+        monkeypatch.setattr(sys, "stdin", io.StringIO(arguments[0] + "\n"))
+        arguments = ["--stdin"]
+    elif source == "all":
+        arguments = ["--all"]
+    assert main(["check", *arguments]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].endswith(" [baselined]")
+    assert not any("suggestion:" in line for line in lines)
+    assert sum("PI-B001" in line for line in lines) == int(source == "all")
+    assert lines[-1] == (
+        "0 errors, 1 warnings, 1 baselined" if source == "all" else "0 errors, 1 baselined"
+    )
+
+
+@pytest.mark.parametrize("mode", ["empty", "resolved", "three", "new", "mixed"])
+def test_baseline_human_summary(
+    project: Path, capsys: pytest.CaptureFixture[str], mode: str
+) -> None:
+    """Count errors, warnings and baseline matches independently in the last line."""
+    names = ["assets/A_v001.png", "assets/B_v001.png", "assets/C_v001.png"]
+    pairs = [] if mode == "empty" else [(name, "PI-N001") for name in names]
+    if mode not in {"empty", "resolved"}:
+        for name in names:
+            (project / name).touch()
+    if mode in {"new", "mixed"}:
+        (project / "assets/D_v001.png").touch()
+    if mode == "mixed":
+        pairs.append(("old.png", "PI-N001"))
+    _baseline_file(project, pairs)
+    assert main(["check", "--all"]) == int(mode in {"new", "mixed"})
+    assert (
+        capsys.readouterr().out.splitlines()[-1]
+        == {
+            "empty": "No problems found",
+            "resolved": "0 errors, 3 warnings",
+            "three": "0 errors, 3 baselined",
+            "new": "1 errors, 3 baselined",
+            "mixed": "1 errors, 1 warnings, 3 baselined",
+        }[mode]
+    )
+
+
+@pytest.mark.parametrize("malformed", [False, True])
+def test_no_baseline_does_not_read_file(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    malformed: bool,
+) -> None:
+    """Opt out of every baseline read, match and resolved-entry diagnostic."""
+    path = _baseline_file(project, [("assets/Tree_v001.png", "PI-N001"), ("old", "PI-N001")])
+    if malformed:
+        path.write_bytes(b"not json")
+    (project / "assets/Tree_v001.png").touch()
+    original = Path.open
+
+    def no_read(self: Path, *args: object, **kwargs: object) -> object:
+        assert self != path, "--no-baseline must never open the baseline"
+        return cast(Any, original)(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", no_read)
+    assert main(["check", "--all", "--no-baseline"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert not any("[baselined]" in line or "PI-B001" in line for line in lines)
+    assert lines[-1] == "1 errors"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["assets/a.png", "--write-baseline"], "--all"),
+        (["--stdin", "--write-baseline"], "--all"),
+        (["--all", "--no-baseline", "--write-baseline"], "--no-baseline"),
+    ],
+)
+def test_baseline_usage_errors(
+    project: Path, capsys: pytest.CaptureFixture[str], arguments: list[str], message: str
+) -> None:
+    """Reject partial writes and conflicting options with explanatory usage errors."""
+    _usage(["check", *arguments])
+    captured = capsys.readouterr()
+    assert message in captured.err
+    assert "unrecognized arguments" not in captured.err
+    assert not (project / ".pipeline").exists()
+
+
+@pytest.mark.parametrize("output_format", ["human", "json"])
+def test_write_empty_baseline(
+    project: Path, capsys: pytest.CaptureFixture[str], output_format: str
+) -> None:
+    """Write a canonical empty document and return the usual report envelope in JSON."""
+    assert main(["--format", output_format, "check", "--all", "--write-baseline"]) == 0
+    captured = capsys.readouterr()
+    assert not captured.err
+    expected = b'{\n  "findings": [],\n  "format": "pipeline-baseline",\n  "version": "1.0"\n}\n'
+    assert (project / ".pipeline/baseline.json").read_bytes() == expected
+    if output_format == "human":
+        assert captured.out == "Wrote baseline with 0 entries\n"
+    else:
+        data = json.loads(captured.out)
+        assert set(data) == {"schema_version", "command", "exit_code", "result", "error"}
+        assert (data["schema_version"], data["command"], data["exit_code"], data["error"]) == (
+            "1.0",
+            "check",
+            0,
+            None,
+        )
+        assert data["result"]["format"] == "pipeline-report"
+        assert data["result"]["summary"] == {"error": 0, "warning": 0, "baselined": 0}
+        assert data["result"]["findings"] == []
+
+
+def test_write_baseline_canonical_deduplicated_bytes(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Sort and deduplicate path/rule pairs, escape Unicode, and ignore old baseline data."""
+    from pipeline_init.check import Finding
+
+    path = _baseline_file(project, [("old", "PI-N001")])
+    path.write_bytes(b"invalid old baseline must not be loaded")
+    pairs = [("z.blend", "PI-P001"), ("日本語.blend", "PI-C001"), ("z.blend", "PI-N001")]
+    findings = [Finding(rule, "error", name, "bad") for name, rule in [*pairs, pairs[0]]]
+    findings.append(Finding("PI-X002", "warning", "review", "stale"))
+    findings.append(Finding("PI-B001", "warning", "resolved", "stale"))
+    findings.append(Finding("PI-N001", "warning", "warning.blend", "not an error"))
+    monkeypatch.setattr("pipeline_init.cli.check_paths", lambda *_: findings.copy())
+    expected = (
+        json.dumps(
+            {
+                "format": "pipeline-baseline",
+                "version": "1.0",
+                "findings": [{"path": name, "rule_id": rule} for name, rule in sorted(pairs)],
+            },
+            ensure_ascii=True,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n"
+    ).encode("utf-8")
+    for _ in range(2):
+        assert main(["check", "--all", "--write-baseline"]) == 0
+        assert capsys.readouterr().out == "Wrote baseline with 3 entries\n"
+        assert path.read_bytes() == expected
+        assert sorted(item.name for item in path.parent.iterdir()) == ["baseline.json"]
+        findings.reverse()
+
+
+@pytest.mark.parametrize("mode", ["default", "write"])
+def test_baseline_applies_after_exceptions(
+    project: Path, capsys: pytest.CaptureFixture[str], mode: str
+) -> None:
+    """Reviewed exceptions win before matching and before recording baseline entries."""
+    _baseline_file(project, [("assets/Tree_v001.png", "PI-N001")])
+    (project / "assets/Tree_v001.png").touch()
+    (project / "pipeline-exceptions.toml").write_text(
+        '[[exception]]\npath = "assets/Tree_v001.png"\nrule = "PI-N001"\n'
+        'reason = "legacy"\napprover = "TA"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    options = ["--write-baseline"] if mode == "write" else []
+    assert main(["--format", "json", "check", "--all", *options]) == 0
+    report = json.loads(capsys.readouterr().out)["result"]
+    assert report["summary"] == {
+        "error": 0,
+        "warning": int(mode == "default"),
+        "baselined": 0,
+    }
+    if mode == "write":
+        document = json.loads((project / ".pipeline/baseline.json").read_text("utf-8"))
+        assert document["findings"] == []
+    else:
+        assert [item["rule_id"] for item in report["findings"]] == ["PI-B001"]
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("output_format", ["human", "json"])
+def test_write_refused_for_incomplete_exception(
+    project: Path, capsys: pytest.CaptureFixture[str], existing: bool, output_format: str
+) -> None:
+    """Keep an existing baseline untouched, or create nothing, when PI-X001 is present."""
+    path = project / ".pipeline/baseline.json"
+    if existing:
+        _baseline_file(project, [("old", "PI-N001")])
+    before = path.read_bytes() if existing else None
+    (project / "assets/Tree_v001.png").touch()
+    (project / "pipeline-exceptions.toml").write_text(
+        '[[exception]]\npath = "assets/**"\nrule = "PI-N001"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert main(["--format", output_format, "check", "--all", "--write-baseline"]) == 1
+    captured = capsys.readouterr()
+    assert "Wrote baseline" not in captured.out
+    if output_format == "human":
+        assert "PI-X001" in captured.out
+    else:
+        report = json.loads(captured.out)["result"]
+        assert any(item["rule_id"] == "PI-X001" for item in report["findings"])
+        assert report["summary"] == {"error": 2, "warning": 0, "baselined": 0}
+    assert (path.read_bytes() if path.exists() else None) == before
+    assert path.parent.exists() == existing
+
+
+@pytest.mark.parametrize("state", ["new-folder", "empty-folder", "existing-file"])
+def test_baseline_atomic_replace_failure(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+) -> None:
+    """Fail after creating the same-folder temp file, preserving old bytes and rolling back."""
+    path = project / ".pipeline/baseline.json"
+    if state == "existing-file":
+        _baseline_file(project, [("old", "PI-N001")])
+    elif state == "empty-folder":
+        path.parent.mkdir()
+    before = path.read_bytes() if path.exists() else None
+    (project / "assets/Tree_v001.png").touch()
+    replaced = []
+
+    def fail_replace(source: str | Path, destination: str | Path) -> None:
+        temporary = Path(source)
+        assert temporary.parent == path.parent and temporary != path
+        assert Path(destination) == path
+        assert json.loads(temporary.read_text("utf-8"))["format"] == "pipeline-baseline"
+        assert (path.read_bytes() if path.exists() else None) == before
+        replaced.append(temporary)
+        raise OSError("injected replace failure")
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+    assert main(["check", "--all", "--write-baseline"]) != 0
+    assert len(replaced) == 1
+    assert not replaced[0].exists()
+    assert (path.read_bytes() if path.exists() else None) == before
+    assert path.parent.exists() == (state != "new-folder")
+    if path.parent.exists():
+        assert list(path.parent.iterdir()) == ([path] if before is not None else [])
+    assert "Wrote baseline" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("write", [False, True])
+@pytest.mark.parametrize("component", ["folder", "file"])
+@pytest.mark.parametrize("outside", [False, True])
+def test_cli_refuses_baseline_symlinks(
+    project: Path, capsys: pytest.CaptureFixture[str], write: bool, component: str, outside: bool
+) -> None:
+    """Read and write refuse linked folders/files regardless of the target's location."""
+    target_root = project.parent / "external" if outside else project / ".storage"
+    target_root.mkdir()
+    target = _baseline_file(target_root, [])
+    link = project / ".pipeline"
+    if component == "file":
+        link.mkdir()
+        link /= "baseline.json"
+    try:
+        link.symlink_to(
+            target.parent if component == "folder" else target,
+            target_is_directory=component == "folder",
+        )
+    except (OSError, NotImplementedError) as error:
+        pytest.skip(f"symlinks unavailable: {error}")
+    before = target.read_bytes()
+    options = ["--write-baseline"] if write else []
+    assert main(["--format", "json", "check", "--all", *options]) == 3
+    data = json.loads(capsys.readouterr().out)
+    assert data["result"] is None
+    assert data["error"]["source"] and data["error"]["location"] and data["error"]["reason"]
+    assert target.read_bytes() == before
+    assert list(target.parent.iterdir()) == [target]
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_baseline_json_report(
+    project: Path, capsys: pytest.CaptureFixture[str], write: bool
+) -> None:
+    """Keep IF-002 around an IF-003 report, counting baselined findings separately."""
+    _baseline_file(project, [("assets/Tree_v001.png", "PI-N001")])
+    (project / "assets/Tree_v001.png").touch()
+    (project / "assets/New_v001.png").touch()
+    options = ["--write-baseline"] if write else []
+    assert main(["--format", "json", "check", "--all", *options]) == (0 if write else 1)
+    captured = capsys.readouterr()
+    assert not captured.err
+    data = json.loads(captured.out)
+    assert set(data) == {"schema_version", "command", "exit_code", "result", "error"}
+    assert data["schema_version"] == "1.0" and data["command"] == "check"
+    assert data["error"] is None and data["exit_code"] == (0 if write else 1)
+    report = data["result"]
+    assert report["summary"] == {
+        "error": 2 if write else 1,
+        "warning": 0,
+        "baselined": 0 if write else 1,
+    }
+    assert [(item["path"], item["baselined"]) for item in report["findings"]] == [
+        ("assets/New_v001.png", False),
+        ("assets/Tree_v001.png", not write),
+    ]
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_cli_refuses_baseline_realpath_escape(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    write: bool,
+) -> None:
+    """Refuse junction-like escapes even when the symlink predicate returns false."""
+    target_root = project.parent / "external"
+    target_root.mkdir()
+    target = _baseline_file(target_root, [])
+    try:
+        (project / ".pipeline").symlink_to(target.parent, target_is_directory=True)
+    except (OSError, NotImplementedError) as error:
+        pytest.skip(f"symlinks unavailable: {error}")
+    before = target.read_bytes()
+    monkeypatch.setattr(Path, "is_symlink", lambda self: False)
+    options = ["--write-baseline"] if write else []
+    assert main(["--format", "json", "check", "--all", *options]) == 3
+    data = json.loads(capsys.readouterr().out)
+    assert data["result"] is None
+    assert data["error"]["source"] and data["error"]["location"] and data["error"]["reason"]
+    assert target.read_bytes() == before
+    assert list(target.parent.iterdir()) == [target]
+
+
+def test_cli_baseline_config_error(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Report malformed baseline configuration with exit three and IF-002 error details."""
+    path = _baseline_file(project, [])
+    path.write_bytes(b"invalid JSON")
+    assert main(["--format", "json", "check", "--all"]) == 3
+    captured = capsys.readouterr()
+    data = json.loads(captured.out)
+    assert data["exit_code"] == 3 and data["result"] is None
+    assert data["error"]["source"] == str(path)
+    assert data["error"]["location"] and data["error"]["reason"]
+    assert captured.err.startswith("error: ") and "Traceback" not in captured.err

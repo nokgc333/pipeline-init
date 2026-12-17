@@ -66,3 +66,17 @@ def test_report_counts_warning_severity(errors: int) -> None:
     report = build_report("sample", findings, clock=lambda: datetime(2027, 3, 31, tzinfo=UTC))
     assert report["summary"] == {"error": errors, "warning": 1, "baselined": 0}
     assert report["findings"] == [dict(vars(item), baselined=False) for item in findings]
+
+
+def test_report_counts_baselined_errors_separately() -> None:
+    """Serialize actual baseline flags and exclude known errors from the error total."""
+    from pipeline_init.report import build_report
+
+    known = cast(Any, Finding)("PI-N001", "error", "a", "legacy", "candidate", True)
+    new = Finding("PI-P001", "error", "b", "new")
+    warning = Finding("PI-B001", "warning", "c", "resolved")
+    report = build_report(
+        "sample", [known, new, warning], clock=lambda: datetime(2027, 3, 31, tzinfo=UTC)
+    )
+    assert report["summary"] == {"error": 1, "warning": 1, "baselined": 1}
+    assert report["findings"] == [vars(item) for item in (known, new, warning)]
