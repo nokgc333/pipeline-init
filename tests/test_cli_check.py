@@ -676,3 +676,110 @@ def test_human_suggestion_uses_safe_text(project: Path, monkeypatch: pytest.Monk
         r"  suggestion: assets/tree\n\u65e5\u672c\u8a9e\ud800_v001.png",
         "1 errors",
     ]
+
+
+@pytest.mark.parametrize("output_format", ["human", "json"])
+@pytest.mark.parametrize("mode", ["suppressed", "incomplete", "stale", "mixed", "stdin", "paths"])
+def test_check_exceptions(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    output_format: str,
+    mode: str,
+) -> None:
+    """Find exceptions at the root, preserve unreviewed errors and summarize warnings separately."""
+    pattern = "assets/**" if mode in {"suppressed", "incomplete"} else "old/**"
+    reason = "" if mode == "incomplete" else "Marketplace asset"
+    (project / "pipeline-exceptions.toml").write_text(
+        f'[[exception]]\npath = "{pattern}"\nrule = "PI-N001"\n'
+        f'reason = "{reason}"\napprover = "TA name"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(project / "docs")
+    bad = "assets/Tree_v001.png"
+    if mode in {"stale", "mixed"}:
+        options = ["--all"]
+        if mode == "mixed":
+            (project / bad).touch()
+    elif mode == "stdin":
+        monkeypatch.setattr(sys, "stdin", io.StringIO("../assets/tree_v001.png\n"))
+        options = ["--stdin"]
+    else:
+        options = ["../" + ("assets/tree_v001.png" if mode == "paths" else bad)]
+    errors = {"incomplete": 2, "mixed": 1}.get(mode, 0)
+    warnings = int(mode in {"stale", "mixed"})
+    assert main(["--format", output_format, "check", *options]) == int(errors > 0)
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    expected_ids = {
+        "incomplete": ["PI-N001", "PI-X001"],
+        "mixed": ["PI-N001", "PI-X002"],
+        "stale": ["PI-X002"],
+    }.get(mode, [])
+    if output_format == "json":
+        report = json.loads(captured.out)["result"]
+        assert report["summary"] == {"error": errors, "warning": warnings, "baselined": 0}
+        assert [item["rule_id"] for item in report["findings"]] == expected_ids
+        assert [item["severity"] for item in report["findings"]] == (
+            ["error"] * errors + ["warning"] * warnings
+        )
+        assert all(
+            item["suggestion"] is None
+            for item in report["findings"]
+            if item["rule_id"].startswith("PI-X")
+        )
+    else:
+        lines = captured.out.splitlines()
+        summary = (
+            f"{errors} errors, {warnings} warnings"
+            if warnings
+            else (f"{errors} errors" if errors else "No problems found")
+        )
+        assert lines[-1] == summary
+        finding_lines = [line for line in lines[:-1] if not line.startswith("  suggestion:")]
+        assert len(finding_lines) == len(expected_ids)
+        for line, rule in zip(finding_lines, expected_ids, strict=True):
+            path = "pipeline-exceptions.toml" if rule.startswith("PI-X") else bad
+            assert line.startswith(f"{path}: {rule} ")
+
+
+@pytest.mark.parametrize("problem", ["syntax", "utf8", "directory", "rule"])
+def test_check_invalid_exceptions(
+    project: Path,
+    capsys: pytest.CaptureFixture[str],
+    problem: str,
+) -> None:
+    """Fail with configuration exit three and file/key diagnostics before checking files."""
+    path = project / "pipeline-exceptions.toml"
+    if problem == "directory":
+        path.mkdir()
+    else:
+        data = {
+            "syntax": b"[[exception]",
+            "utf8": b"\xff",
+            "rule": b'[[exception]]\npath = "assets/**"\nrule = "PI-X001"\n',
+        }[problem]
+        path.write_bytes(data)
+    assert main(["--format", "json", "check", "assets/tree_v001.png"]) == 3
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["source"] == str(path)
+    assert (
+        "rule" if problem == "rule" else ("syntax" if problem == "syntax" else "file")
+    ) in error["location"]
+    assert error["reason"]
+
+
+def test_exceptions_apply_after_backslash_findings(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Apply exceptions to scanner backslash diagnostics on every operating system."""
+    (project / "pipeline-exceptions.toml").write_text(
+        '[[exception]]\npath = "assets/**"\nrule = "PI-C001"\n'
+        'reason = "Vendor asset"\napprover = "TA"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("pipeline_init.cli.scan_project", lambda *_: ["assets/a\\b.png"])
+    assert main(["check", "--all"]) == 0
+    assert capsys.readouterr().out == "No problems found\n"

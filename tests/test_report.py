@@ -54,3 +54,15 @@ def test_report_preserves_finding_suggestion() -> None:
         dict(vars(finding), suggestion=candidate, baselined=False),
         dict(vars(legacy), suggestion=None, baselined=False),
     ]
+
+
+@pytest.mark.parametrize("errors", [0, 2])
+def test_report_counts_warning_severity(errors: int) -> None:
+    """Count review warnings independently while preserving rule IDs and severities."""
+    from pipeline_init.report import build_report
+
+    findings = [Finding("PI-X001", "error", "pipeline-exceptions.toml", "incomplete")] * errors
+    findings += [Finding("PI-X002", "warning", "pipeline-exceptions.toml", "stale")]
+    report = build_report("sample", findings, clock=lambda: datetime(2027, 3, 31, tzinfo=UTC))
+    assert report["summary"] == {"error": errors, "warning": 1, "baselined": 0}
+    assert report["findings"] == [dict(vars(item), baselined=False) for item in findings]

@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1] / "src"
 CORE = {"config", "frozen", "errors", "rollback", "schemas", "output"}
-APPLICATION = {"init", "api", "check", "report", "scan"}
+APPLICATION = {"init", "api", "check", "report", "scan", "exceptions"}
 ENTRY = {"cli", "__main__"}
 FORBIDDEN = {"hou", "bpy", "unreal", "maya", "pymel", "pxr", "git", "pygit2", "P4"}
 # Reserved for the beta adapters; it has its own rule below.
@@ -100,6 +100,12 @@ def test_source_layers() -> None:
         ("init.py", "from . import load", "application imports entry"),
         ("config/__init__.py", "from ..api import load", "core imports application/entry"),
         ("api.py", "from .cli import main", "application imports entry"),
+        (
+            "config/exceptions.py",
+            "from ..exceptions import apply_exceptions",
+            "core imports application/entry",
+        ),
+        ("exceptions.py", "from .cli import main", "application imports entry"),
         ("api.py", "from . import __main__", "application imports entry"),
         ("cli.py", "from .adapters import dcc", "adapters import forbidden outside adapters"),
         ("__init__.py", "from .config.names import NameRule", "package __init__ imports only api"),
@@ -130,6 +136,8 @@ def test_checker_collects_all_violations() -> None:
     [
         ("__init__.py", "from .api import Project, load"),
         ("api.py", "from .config.project import load"),
+        ("exceptions.py", "from .config.exceptions import PathException"),
+        ("config/exceptions.py", "from .rulesets import Ruleset"),
         ("report.py", "from pipeline_init import __version__"),
         ("cli.py", "from .api import load"),
         ("config/check.py", "from ..errors import PipelineInitError"),
