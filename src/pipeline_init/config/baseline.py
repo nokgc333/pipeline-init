@@ -99,7 +99,11 @@ def load_baseline(root: Path) -> tuple[BaselineEntry, ...]:
     path = _baseline_path(root)
     try:
         text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
+    except FileNotFoundError as error:
+        # Windows reports a file in place of the folder as "not found"; only a missing folder
+        # or file means "no baseline".
+        if path.parent.exists() and not path.parent.is_dir():
+            raise ConfigError(str(path), "file", "the .pipeline entry is not a folder") from error
         return ()
     except (OSError, ValueError) as error:
         raise ConfigError(str(path), "file", str(error)) from error

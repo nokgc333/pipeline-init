@@ -214,3 +214,18 @@ def test_malformed_files_raise_a_config_error_not_an_internal_error(text: str) -
 
     with pytest.raises(ConfigError):
         parse_baseline(text)
+
+
+def test_a_file_in_place_of_the_folder_is_an_error_even_if_the_read_says_not_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows reports this case as "not found"; simulate it on every OS."""
+    module = import_module("pipeline_init.config.baseline")
+    (tmp_path / ".pipeline").write_bytes(b"not a directory")
+
+    def not_found(*_args: object, **_kwargs: object) -> str:
+        raise FileNotFoundError("missing")
+
+    monkeypatch.setattr(Path, "read_text", not_found)
+    with pytest.raises(ConfigError):
+        module.load_baseline(tmp_path)
