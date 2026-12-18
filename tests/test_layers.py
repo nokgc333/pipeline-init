@@ -8,7 +8,17 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1] / "src"
 CORE = {"config", "frozen", "errors", "rollback", "schemas", "output"}
-APPLICATION = {"init", "api", "check", "report", "scan", "exceptions", "baseline", "bump"}
+APPLICATION = {
+    "init",
+    "api",
+    "check",
+    "report",
+    "scan",
+    "exceptions",
+    "baseline",
+    "bump",
+    "registry",
+}
 ENTRY = {"cli", "__main__"}
 FORBIDDEN = {"hou", "bpy", "unreal", "maya", "pymel", "pxr", "git", "pygit2", "P4"}
 # Reserved for the beta adapters; it has its own rule below.
@@ -108,6 +118,14 @@ def test_source_layers() -> None:
         ("exceptions.py", "from .cli import main", "application imports entry"),
         ("baseline.py", "from .cli import main", "application imports entry"),
         ("bump.py", "from .cli import main", "application imports entry"),
+        ("registry.py", "from .cli import main", "application imports entry"),
+        ("config/check.py", "from ..registry import Adapter", "core imports application/entry"),
+        ("init.py", "from .adapters import dummy", "adapters import forbidden outside adapters"),
+        (
+            "registry.py",
+            "from .adapters import dummy",
+            "adapters import forbidden outside adapters",
+        ),
         ("config/check.py", "from ..bump import bump", "core imports application/entry"),
         (
             "config/baseline.py",
@@ -148,6 +166,9 @@ def test_checker_collects_all_violations() -> None:
         ("baseline.py", "from .config.baseline import load_baseline"),
         ("bump.py", "from .api import Project"),
         ("bump.py", "from .rollback import CreatedPaths"),
+        ("init.py", "from .registry import load_adapter"),
+        ("registry.py", "from .errors import AdapterError"),
+        ("adapters/dcc.py", "from ..registry import OutputFile"),
         ("config/baseline.py", "from ..rollback import CreatedPaths"),
         ("config/exceptions.py", "from .rulesets import Ruleset"),
         ("report.py", "from pipeline_init import __version__"),

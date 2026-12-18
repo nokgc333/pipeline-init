@@ -399,3 +399,113 @@ def test_broken_stdout_preserves_exit_code(
     assert path.read_bytes() == b""
     captured = capsys.readouterr()
     assert "BrokenPipeError" not in captured.err
+
+
+@pytest.mark.parametrize("command", ["parser", "check", "bump"])
+def test_other_commands_do_not_scan_adapter_entry_points(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Keep parser construction and non-init commands independent of plugin scanning."""
+    import importlib.metadata
+
+    from pipeline_init.cli import build_parser
+    from pipeline_init.init import init_project
+
+    init_project(tmp_path, "sample", "generic", [])
+    source = tmp_path / "assets/tree_v001.png"
+    source.write_bytes(b"original")
+    monkeypatch.chdir(tmp_path)
+
+    def forbidden_scan(*args: object, **kwargs: object) -> object:
+        raise AssertionError("entry points must not be scanned")
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", forbidden_scan)
+    if command == "parser":
+        assert build_parser().parse_args(["check", "assets/tree_v001.png"]).command == "check"
+    else:
+        assert main([command, "assets/tree_v001.png"]) == 0
+    assert capsys.readouterr().err == ""
+    assert source.read_bytes() == b"original"
+    assert not (tmp_path / "assets/tree_v002.png").exists()
+
+
+@pytest.mark.parametrize("dcc", ["houdini", "unreal", "blender"])
+def test_original_dcc_without_adapter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dcc: str
+) -> None:
+    """Continue recording the original three DCCs when no adapter is registered."""
+    import importlib.metadata
+    import tomllib
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda **kwargs: ())
+    argv = ["init", str(tmp_path), "--name", "sample", "--ruleset", "generic", "--dcc", dcc]
+    assert main(argv) == 0
+    config = tomllib.loads((tmp_path / "pipeline.toml").read_text(encoding="utf-8"))
+    assert config["dcc"] == {dcc: {"enabled": True}}
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "assets",
+        "docs",
+        "exports",
+        "pipeline.toml",
+    ]
+
+
+def test_unknown_dcc_lists_dynamic_choices(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Reject unknown init DCCs with both original and discovered accepted names."""
+    import importlib.metadata
+
+    entry = importlib.metadata.EntryPoint("dummy", "not_imported:factory", "pipeline_init.adapters")
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda **kwargs: (entry,))
+    with pytest.raises(SystemExit) as error:
+        main(
+            [
+                "init",
+                str(tmp_path),
+                "--name",
+                "sample",
+                "--ruleset",
+                "generic",
+                "--dcc",
+                "absent",
+            ]
+        )
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert "invalid choice" in message
+    for name in ("houdini", "unreal", "blender", "dummy"):
+        assert name in message
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_check_subprocess_never_imports_adapter_package(tmp_path: Path) -> None:
+    """Inspect a fresh interpreter after CLI import and a successful check command."""
+    import subprocess
+
+    from pipeline_init.init import init_project
+
+    init_project(tmp_path, "sample", "generic", [])
+    source = (
+        "import sys\n"
+        "from pipeline_init.cli import main\n"
+        "assert not any(n == 'pipeline_init.adapters' or n.startswith('pipeline_init.adapters.') "
+        "for n in sys.modules)\n"
+        "assert main(['check', 'assets/tree_v001.png']) == 0\n"
+        "assert not any(n == 'pipeline_init.adapters' or n.startswith('pipeline_init.adapters.') "
+        "for n in sys.modules)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", source],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "No problems found\n"
+    assert result.stderr == ""
