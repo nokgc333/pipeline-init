@@ -213,6 +213,11 @@ Names match `[a-z][a-z0-9_-]{0,31}`. Paths use relative POSIX syntax, at most 20
 without empty, `.` or `..` segments, backslashes, colons, or control characters.
 Duplicate registrations and invalid outputs are rejected before writing.
 After installing the package in the CLI's Python environment, select it with `--dcc dummy`.
+
+Adapters are Python code from installed packages. When run inside an untrusted folder,
+`python -m pipeline_init` can import adapters from distributions in the current directory
+because of Python's `-m` behavior; the `pipeline-init` console script does not.
+
 Adapters only generate folders and files; they never start a DCC.
 Built-in Houdini, Unreal Engine, and Blender adapters arrive in the next PR.
 

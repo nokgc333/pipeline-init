@@ -470,3 +470,99 @@ def test_output_parent_cannot_replace_config(
     before = snapshot(tmp_path)
     assert main(init_args(tmp_path / "project", "dummy")) == 4
     assert snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("add_missing", [False, True])
+@pytest.mark.parametrize(
+    ("folders", "files"),
+    [
+        ((), ("A.txt", "a.txt")),
+        ((), ("café.txt", "cafe\u0301.txt")),
+        ((), ("PIPELINE.TOML",)),
+        (("PIPELINE.TOML/child",), ()),
+        (("ASSETS",), ()),
+        (("Work", "work"), ()),
+        (("café", "cafe\u0301"), ()),
+        (("Work/one", "work/two"), ()),
+        (("Work",), ("work",)),
+        ((), ("Work/one.txt", "work/two.txt")),
+        ((), ("Work", "work/child.txt")),
+        ((), ("ASSETS/file.txt",)),
+    ],
+)
+def test_portable_planned_collisions(
+    installed_adapter: AdapterDistribution,
+    tmp_path: Path,
+    dry_run: bool,
+    add_missing: bool,
+    folders: tuple[str, ...],
+    files: tuple[str, ...],
+) -> None:
+    source = DUMMY_SOURCE.replace('("work", "work/scenes")', repr(folders)).replace(
+        '(OutputFile("settings/dummy.txt", content),)',
+        "(" + "".join(f"OutputFile({path!r}, 'text')," for path in files) + ")",
+    )
+    installed_adapter.install(source)
+    target = tmp_path / "project"
+    if add_missing:
+        existing_project(target)
+    before = snapshot(tmp_path)
+    argv = ["init", str(target), "--add-missing"] if add_missing else init_args(target, "dummy")
+    assert main([*argv, *(["--dry-run"] if dry_run else [])]) == 4
+    assert snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("kind", ["folder", "file", "content", "import-exit", "factory-exit"])
+@pytest.mark.parametrize("value", ["CON", "bad\ud800"])
+def test_invalid_adapter_outputs_exit_three(
+    installed_adapter: AdapterDistribution,
+    tmp_path: Path,
+    dry_run: bool,
+    kind: str,
+    value: str,
+) -> None:
+    source = DUMMY_SOURCE
+    if kind == "folder":
+        source = source.replace('("work", "work/scenes")', repr((value,)))
+    elif kind == "file":
+        source = source.replace('"settings/dummy.txt"', repr(value))
+    elif kind == "content":
+        source = source.replace(
+            'OutputFile("settings/dummy.txt", content)',
+            'OutputFile("settings/dummy.txt", "\\ud800")',
+        )
+    elif kind == "import-exit":
+        source = "raise SystemExit(0)\n"
+    else:
+        source += "\ndef factory():\n    raise SystemExit(0)\n"
+    installed_adapter.install(source)
+    target = tmp_path / "project"
+    existing_project(target)
+    before = snapshot(tmp_path)
+    assert main(["init", str(target), "--add-missing", *(["--dry-run"] if dry_run else [])]) == 3
+    assert snapshot(tmp_path) == before
+
+
+def test_add_missing_import_system_exit_process(
+    installed_adapter: AdapterDistribution, tmp_path: Path
+) -> None:
+    import subprocess
+
+    installed_adapter.install("raise SystemExit(0)\n")
+    target = tmp_path / "project"
+    existing_project(target)
+    before = snapshot(tmp_path)
+    result = subprocess.run(
+        [sys.executable, "-m", "pipeline_init", "init", str(target), "--add-missing"],
+        cwd=installed_adapter.root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert result.returncode == 3
+    assert "SystemExit: 0" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert snapshot(tmp_path) == before

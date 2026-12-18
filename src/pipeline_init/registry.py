@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from reprlib import repr as short_repr
 from typing import Protocol, cast
 
+from pipeline_init.config.tokens import unsafe_path_reason
 from pipeline_init.errors import AdapterError
 
 ADAPTER_GROUP = "pipeline_init.adapters"
@@ -80,7 +81,9 @@ def load_adapter(name: str) -> Adapter:
         return cast(Adapter, adapter)
     except AdapterError:
         raise
-    except Exception as error:
+    except KeyboardInterrupt:
+        raise
+    except BaseException as error:
         raise AdapterError(name, "adapter", f"{type(error).__name__}: {error}") from error
 
 
@@ -92,6 +95,7 @@ def _validate_path(name: str, value: object, seen: set[str]) -> None:
         or any(char in value for char in "\\:")
         or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in value)
         or any(part in {"", ".", ".."} for part in value.split("/"))
+        or unsafe_path_reason(value) is not None
         or value in seen
     ):
         raise AdapterError(name, "path", f"invalid or duplicate path: {short_repr(value)}")
@@ -123,8 +127,11 @@ def plan_outputs(adapter: Adapter, context: AdapterContext) -> AdapterPlan:
                 raise AdapterError(
                     adapter.name, file.path, f"expected str content: {short_repr(file.content)}"
                 )
+            file.content.encode("utf-8")
         return AdapterPlan(folders, files)
     except AdapterError:
         raise
-    except Exception as error:
+    except KeyboardInterrupt:
+        raise
+    except BaseException as error:
         raise AdapterError(adapter.name, "outputs", f"{type(error).__name__}: {error}") from error

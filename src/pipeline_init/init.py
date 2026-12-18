@@ -2,6 +2,7 @@
 
 import json
 import os
+import unicodedata
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -91,19 +92,26 @@ def _plan_adapters(
     folders.extend(
         parent.as_posix() for file in files for parent in reversed(Path(file.path).parents[:-1])
     )
-    folder_paths = {
-        parent for folder in folders for parent in (Path(folder), *Path(folder).parents[:-1])
-    }
-    if Path(CONFIG_FILENAME) in folder_paths:
+    folder_paths: dict[str, str] = {}
+    for folder in folders:
+        for relative in (Path(folder), *Path(folder).parents[:-1]):
+            value = relative.as_posix()
+            key = _path_key(value)
+            if key in folder_paths and folder_paths[key] != value:
+                raise _file_conflict(target / relative, value)
+            folder_paths[key] = value
+    config_key = _path_key(CONFIG_FILENAME)
+    if config_key in folder_paths:
         raise _file_conflict(target / CONFIG_FILENAME, CONFIG_FILENAME)
-    seen = {Path(CONFIG_FILENAME)}
+    seen = {config_key}
     missing = []
     for file in files:
         relative = Path(file.path)
         path = target / relative
-        if relative in seen or relative in folder_paths:
+        key = _path_key(file.path)
+        if key in seen or key in folder_paths:
             raise _file_conflict(path, file.path)
-        seen.add(relative)
+        seen.add(key)
         if path.is_symlink():
             raise _file_conflict(path, file.path)
         if not path.resolve().is_relative_to(target.resolve()):
@@ -114,6 +122,10 @@ def _plan_adapters(
             raise _file_conflict(path, file.path)
         missing.append(file)
     return _plan_folders(target, tuple(folders)), missing
+
+
+def _path_key(path: str) -> str:
+    return unicodedata.normalize("NFC", path).casefold()
 
 
 def _file_conflict(path: Path, relative: str) -> ConflictError:

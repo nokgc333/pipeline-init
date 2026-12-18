@@ -14,6 +14,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from pipeline_init.config.tokens import unsafe_path_reason
+
 DUMMY_SOURCE = """from pipeline_init.registry import OutputFile
 
 class DummyAdapter:
@@ -263,7 +265,7 @@ def test_loading_errors_have_safe_reasons(
     assert "Traceback" not in str(error.value)
 
 
-@pytest.mark.parametrize("exception", ["KeyboardInterrupt", "SystemExit"])
+@pytest.mark.parametrize("exception", ["KeyboardInterrupt"])
 def test_loading_does_not_wrap_process_control(
     installed_adapter: AdapterDistribution, exception: str
 ) -> None:
@@ -295,6 +297,13 @@ def test_load_rejects_invalid_contract(installed_adapter: AdapterDistribution, c
 
 
 INVALID_PATHS: tuple[object, ...] = (
+    "CON",
+    "nested/aux.txt",
+    "trailing.",
+    "trailing ",
+    *(f"bad{char}name" for char in '<>"|?*'),
+    "é" * 128,
+    "😀" * 64,
     "/absolute",
     "../outside",
     "nested/../outside",
@@ -406,7 +415,15 @@ def test_accepted_paths_remain_under_project(path: str) -> None:
             assert (root / folder).resolve().is_relative_to(root)
 
 
-@given(st.lists(st.from_regex(r"[a-z][a-z0-9_-]{0,8}", fullmatch=True), min_size=1, max_size=4))
+@given(
+    st.lists(
+        st.from_regex(r"[a-z][a-z0-9_-]{0,8}", fullmatch=True).filter(
+            lambda part: unsafe_path_reason(part) is None
+        ),
+        min_size=1,
+        max_size=4,
+    )
+)
 def test_valid_portable_paths_are_preserved(parts: list[str]) -> None:
     """Accept nested portable paths rather than satisfying safety by rejecting everything."""
     registry = registry_module()
@@ -443,3 +460,47 @@ def test_plan_accepts_maximum_path_length() -> None:
         PlannedAdapter(folders=(path,)), registry.AdapterContext("sample", "generic", "1.0.0")
     )
     assert plan.folders == (path,)
+
+
+@pytest.mark.parametrize("stage", ["import", "factory"])
+@pytest.mark.parametrize("exception", ["SystemExit(0)", "GeneratorExit()", "BaseException('stop')"])
+def test_load_wraps_base_exceptions(
+    installed_adapter: AdapterDistribution, stage: str, exception: str
+) -> None:
+    source = (
+        f"raise {exception}\n" if stage == "import" else f"def factory():\n    raise {exception}\n"
+    )
+    installed_adapter.install(source)
+    with pytest.raises(adapter_error()) as error:
+        registry_module().load_adapter("dummy")
+    assert type(error.value.__cause__).__name__ == exception.split("(")[0]
+
+
+@pytest.mark.parametrize("method", ["default_folders", "output_files", "rule_defaults"])
+@pytest.mark.parametrize("exception", [SystemExit, GeneratorExit, BaseException, KeyboardInterrupt])
+def test_plan_base_exception_boundary(
+    monkeypatch: pytest.MonkeyPatch, method: str, exception: type[BaseException]
+) -> None:
+    adapter = PlannedAdapter()
+
+    def fail(*args: object) -> object:
+        raise exception("stop")
+
+    monkeypatch.setattr(adapter, method, fail)
+    registry = registry_module()
+    expected = KeyboardInterrupt if exception is KeyboardInterrupt else adapter_error()
+    with pytest.raises(expected):
+        registry.plan_outputs(adapter, registry.AdapterContext("sample", "generic", "1.0.0"))
+
+
+@pytest.mark.parametrize("kind", ["folder", "file", "content"])
+def test_plan_rejects_non_utf8(kind: str) -> None:
+    registry = registry_module()
+    adapter = PlannedAdapter(
+        folders=("bad\ud800",) if kind == "folder" else (),
+        files=(registry.OutputFile("bad\ud800" if kind == "file" else "ok.txt", "\ud800"),)
+        if kind != "folder"
+        else (),
+    )
+    with pytest.raises(adapter_error(), match="UnicodeEncodeError"):
+        registry.plan_outputs(adapter, registry.AdapterContext("sample", "generic", "1.0.0"))
