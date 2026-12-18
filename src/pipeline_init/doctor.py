@@ -1,5 +1,5 @@
 import warnings
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -12,15 +12,17 @@ from pipeline_init.config.project import (
     ConfigError,
     ConfigWarning,
     ProjectConfig,
+    find_config,
     load_config,
 )
 from pipeline_init.config.rulesets import (
     Ruleset,
+    RulesetError,
     resolve_project_ruleset,
     resolve_ruleset,
 )
 from pipeline_init.errors import PipelineInitError
-from pipeline_init.output import CommandResult
+from pipeline_init.output import CommandResult, safe_text
 from pipeline_init.registry import AdapterContext, adapter_names, load_adapter, plan_outputs
 
 _CHECKS = ("project", "ruleset", "layout", "exceptions", "baseline", "adapters")
@@ -35,36 +37,29 @@ class Problem:
     message: str
 
 
-def _failure(check: str, error: Exception) -> Problem:
+def _failure(check: str, error: Exception, path: Path | str) -> Problem:
     if isinstance(error, PipelineInitError):
         return Problem(check, "error", error.location, error.reason)
-    return Problem(check, "error", "file", str(error))
+    return Problem(check, "error", str(path), str(error))
 
 
-def _find_config(start: Path) -> Path:
-    directory = start.resolve()
-    if not directory.is_dir():
-        directory = directory.parent
-    for folder in (directory, *directory.parents):
-        candidate = folder / CONFIG_FILENAME
+def _resolve(
+    value: str | None, config: ProjectConfig, path: Path
+) -> tuple[Ruleset, Problem | None]:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConfigWarning)
         try:
-            candidate.lstat()
-        except FileNotFoundError:
-            continue
-        return candidate
-    raise ConfigError(str(start), CONFIG_FILENAME, "not found in this directory or any parent")
-
-
-def _resolve(value: str | None, config: ProjectConfig, path: Path) -> Ruleset:
+            return resolve_project_ruleset(value, config, str(path)), None
+        except RulesetError as error:
+            if error.location != "project.ruleset_version":
+                raise
+            problem = _failure("ruleset", error, path)
     selected = value
     if selected is None and config.ruleset_file is not None:
         selected = str(path.parent / config.ruleset_file)
     if selected is None:
         selected = config.ruleset
-    resolved = resolve_ruleset(selected)
-    return resolve_project_ruleset(
-        value, replace(config, ruleset_version=resolved.version), str(path)
-    )
+    return resolve_ruleset(selected), problem
 
 
 def _layout(root: Path, resolved: Ruleset) -> list[Problem]:
@@ -118,7 +113,14 @@ def _baseline(root: Path) -> list[Problem]:
     for item in load_baseline(root):
         try:
             if not (root / item.path).exists():
-                problems.append(Problem("baseline", "warning", item.path, "path no longer exists"))
+                problems.append(
+                    Problem(
+                        "baseline",
+                        "warning",
+                        item.path,
+                        f"path no longer exists (rule {item.rule_id})",
+                    )
+                )
         except _INPUT_ERRORS as error:
             problems.append(Problem("baseline", "error", item.path, str(error)))
     return problems
@@ -140,18 +142,51 @@ def _adapters(root: Path, config: ProjectConfig, resolved: Ruleset | None) -> li
                 continue
             context = AdapterContext(config.name, resolved.name, resolved.version)
             plan = plan_outputs(adapter, context)
-            for output in (*plan.folders, *(file.path for file in plan.files)):
-                if not (root / output).exists():
+        except _INPUT_ERRORS as error:
+            problems.append(_failure("adapters", error, location))
+            continue
+        folders = dict.fromkeys(
+            parent.as_posix()
+            for output in (*plan.folders, *(file.path for file in plan.files))
+            for parent in reversed(Path(output).parents[:-1])
+        )
+        folders.update(dict.fromkeys(plan.folders))
+        outputs = [(folder, True) for folder in folders]
+        outputs.extend((file.path, False) for file in plan.files)
+        for output, directory in outputs:
+            path = root / output
+            try:
+                reason = None
+                if path.is_symlink():
+                    reason = "is a symlink"
+                elif not path.resolve().is_relative_to(root.resolve()):
+                    reason = "resolves outside the project root"
+                elif not path.exists():
+                    if output in plan.folders or not directory:
+                        problems.append(
+                            Problem(
+                                "adapters",
+                                "warning",
+                                output,
+                                "missing adapter output; run pipeline-init init --add-missing",
+                            )
+                        )
+                    continue
+                elif directory and not path.is_dir():
+                    reason = "exists but is not a directory"
+                elif not directory and not path.is_file():
+                    reason = "exists but is not a regular file"
+                if reason is not None:
                     problems.append(
                         Problem(
                             "adapters",
-                            "warning",
+                            "error",
                             output,
-                            "missing adapter output; run pipeline-init init --add-missing",
+                            f"{reason}; init --add-missing would refuse",
                         )
                     )
-        except _INPUT_ERRORS as error:
-            problems.append(_failure("adapters", error))
+            except _INPUT_ERRORS as error:
+                problems.append(_failure("adapters", error, output))
     return problems
 
 
@@ -164,11 +199,11 @@ def doctor(path: Path = Path("."), *, ruleset: str | None = None) -> CommandResu
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", ConfigWarning)
         try:
-            config_path = _find_config(path)
+            config_path = find_config(path)
             root = config_path.parent
             config = load_config(config_path)
         except _INPUT_ERRORS as error:
-            problem = _failure("project", error)
+            problem = _failure("project", error, config_path or path)
             if isinstance(error, ConfigError) and error.location == CONFIG_FILENAME:
                 problem = Problem(
                     "project",
@@ -183,8 +218,10 @@ def doctor(path: Path = Path("."), *, ruleset: str | None = None) -> CommandResu
         )
     try:
         if config is not None and config_path is not None:
-            resolved = _resolve(ruleset, config, config_path)
-            if config.ruleset_version != resolved.version:
+            resolved, version_error = _resolve(ruleset, config, config_path)
+            if version_error is not None:
+                problems.append(version_error)
+            elif config.ruleset_version != resolved.version:
                 problems.append(
                     Problem(
                         "ruleset",
@@ -197,7 +234,7 @@ def doctor(path: Path = Path("."), *, ruleset: str | None = None) -> CommandResu
         elif ruleset is not None:
             resolved = resolve_ruleset(ruleset)
     except _INPUT_ERRORS as error:
-        problems.append(_failure("ruleset", error))
+        problems.append(_failure("ruleset", error, config_path or ruleset or path))
     if root is not None:
         if resolved is not None:
             problems.extend(_layout(root, resolved))
@@ -205,13 +242,27 @@ def doctor(path: Path = Path("."), *, ruleset: str | None = None) -> CommandResu
             try:
                 problems.extend(inspect(root))
             except _INPUT_ERRORS as error:
-                problems.append(_failure(check, error))
+                problems.append(
+                    _failure(
+                        check,
+                        error,
+                        root
+                        / (
+                            EXCEPTIONS_FILENAME
+                            if check == "exceptions"
+                            else ".pipeline/baseline.json"
+                        ),
+                    )
+                )
         if config is not None:
             problems.extend(_adapters(root, config, resolved))
     problems.sort(key=lambda item: (_CHECKS.index(item.check), item.location, item.message))
     errors = sum(item.severity == "error" for item in problems)
     warning_count = sum(item.severity == "warning" for item in problems)
-    lines = [f"{item.severity}: {item.check}: {item.location}: {item.message}" for item in problems]
+    lines = [
+        safe_text(f"{item.severity}: {item.check}: {item.location}: {item.message}")
+        for item in problems
+    ]
     lines.append(f"{errors} errors, {warning_count} warnings" if problems else "No problems found")
     return CommandResult(
         3 if errors else 0,

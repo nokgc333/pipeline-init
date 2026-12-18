@@ -1,3 +1,4 @@
+import errno
 import json
 from pathlib import Path
 
@@ -16,6 +17,13 @@ def export_schema(name: str, *, output: Path | None = None) -> CommandResult:
             stream.write(text)
     except FileExistsError as error:
         raise ConflictError(str(output), "file", "already exists; nothing was written") from error
-    except FileNotFoundError as error:
-        raise BumpInputError(str(output), "file", str(error)) from error
+    except OSError as error:
+        if (
+            isinstance(
+                error, (NotADirectoryError, PermissionError, IsADirectoryError, FileNotFoundError)
+            )
+            or error.errno == errno.ENAMETOOLONG
+        ):
+            raise BumpInputError(str(output), "file", str(error)) from error
+        raise
     return CommandResult(0, f"Wrote {output}", {"name": name, "path": str(output)})

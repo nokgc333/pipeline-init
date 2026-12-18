@@ -166,3 +166,81 @@ def test_schema_process(tmp_path: Path) -> None:
     )
     assert result.returncode == 0 and result.stderr == ""
     assert result.stdout == json.dumps(load_schema("ruleset"), indent=2, ensure_ascii=False) + "\n"
+
+
+@pytest.mark.parametrize("output_format", ["human", "json"])
+def test_ascii_stdout_preserves_success(tmp_path: Path, output_format: str) -> None:
+    import os
+
+    path = tmp_path / "日本 x.json"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "pipeline_init",
+            "--format",
+            output_format,
+            "schema",
+            "project",
+            "--output",
+            str(path),
+        ],
+        env={**os.environ, "PYTHONIOENCODING": "ascii"},
+        capture_output=True,
+        text=True,
+        encoding="ascii",
+        check=False,
+    )
+    assert result.returncode == 0 and result.stderr == ""
+    assert path.is_file()
+    if output_format == "json":
+        assert json.loads(result.stdout)["result"]["path"] == str(path)
+    else:
+        assert "\\u65e5\\u672c x.json" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "failure", [NotADirectoryError, PermissionError, IsADirectoryError, FileNotFoundError]
+)
+def test_output_user_errors_exit_two(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure: type[OSError],
+) -> None:
+    def fail(self: CreatedPaths, destination: Path) -> TextIO:
+        raise failure("unusable output path")
+
+    monkeypatch.setattr(CreatedPaths, "create_file", fail)
+    assert main(["schema", "project", "--output", str(tmp_path / "schema.json")]) == 2
+    assert "unusable output path" in capsys.readouterr().err
+
+
+def test_name_too_long_exit_two(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import errno
+
+    def fail(self: CreatedPaths, destination: Path) -> TextIO:
+        raise OSError(errno.ENAMETOOLONG, "file name too long")
+
+    monkeypatch.setattr(CreatedPaths, "create_file", fail)
+    assert main(["schema", "project", "--output", str(tmp_path / "schema.json")]) == 2
+    assert "file name too long" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["init", "check", "bump", "doctor", "schema"])
+def test_shared_printer_ascii_fallback(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    from pipeline_init.cli import run
+    from pipeline_init.output import CommandResult
+
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding="ascii")
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", stream)
+        assert run(command, lambda: CommandResult(0, "日本")) == 0
+    assert buffer.getvalue() == b"\\u65e5\\u672c\n"
+    stream.close()

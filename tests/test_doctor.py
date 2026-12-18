@@ -145,9 +145,9 @@ def test_config_error_location(tmp_path: Path, text: str) -> None:
     assert error.value.reason in items[0]["message"]
 
 
-@pytest.mark.parametrize("version", ["0.0.0", "99.0.0"])
-def test_version_differences_are_warnings(tmp_path: Path, version: str) -> None:
-    """Diagnose even major ruleset differences as warnings and capture ConfigWarning."""
+@pytest.mark.parametrize("version", ["0.0.0", "99.0.0", "0.5.0", "0.4.1"])
+def test_version_differences_follow_compatibility(tmp_path: Path, version: str) -> None:
+    """Reject major ruleset differences and capture version warnings."""
     root = project(tmp_path / "project")
     config = root / "pipeline.toml"
     text = config.read_text(encoding="utf-8")
@@ -161,7 +161,12 @@ def test_version_differences_are_warnings(tmp_path: Path, version: str) -> None:
     items = problems(result)
     assert [(p["check"], p["severity"]) for p in items] == [
         ("project", "warning"),
-        ("ruleset", "warning"),
+        (
+            "ruleset",
+            "warning"
+            if version.split(".")[0] == resolve_ruleset("generic").version.split(".")[0]
+            else "error",
+        ),
     ]
     assert "1.99" in items[0]["message"]
     assert version in items[1]["message"]

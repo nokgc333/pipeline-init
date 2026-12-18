@@ -34,6 +34,7 @@ from pipeline_init.output import (
     OutputFormat,
     error_details,
     render_json,
+    safe_text,
 )
 from pipeline_init.registry import adapter_names
 from pipeline_init.report import build_report
@@ -107,12 +108,6 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _safe_text(text: str) -> str:
-    escaped = "".join(char if char.isprintable() else repr(char)[1:-1] for char in text)
-    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-    return escaped.encode(encoding, "backslashreplace").decode(encoding)
-
-
 def _check_command(
     paths: Sequence[str],
     ruleset: str | None,
@@ -172,9 +167,9 @@ def _check_command(
     lines = []
     for item in findings:
         suffix = " [baselined]" if item.baselined else ""
-        lines.append(_safe_text(f"{item.path}: {item.rule_id} {item.message}{suffix}"))
+        lines.append(safe_text(f"{item.path}: {item.rule_id} {item.message}{suffix}"))
         if item.suggestion is not None and not item.baselined:
-            lines.append(_safe_text(f"  suggestion: {item.suggestion}"))
+            lines.append(safe_text(f"  suggestion: {item.suggestion}"))
     errors = sum(item.severity == "error" and not item.baselined for item in findings)
     warnings = sum(item.severity == "warning" for item in findings)
     baselined = sum(item.baselined for item in findings)
@@ -200,13 +195,13 @@ def _relative_paths(
     for argument in paths:
         path = Path(os.path.abspath(argument))
         if "\0" in argument:
-            parser.error(_safe_text(f"{argument}: NUL bytes are not allowed in paths"))
+            parser.error(safe_text(f"{argument}: NUL bytes are not allowed in paths"))
         # os.path.isdir answers False for unusable names, where Path.is_dir may raise.
         # A link is checked by its name; git lists links and submodules in file lists.
         if os.path.isdir(path) and not os.path.islink(path):
             if skip_directories:
                 continue
-            parser.error(_safe_text(f"{argument}: pass files, not directories"))
+            parser.error(safe_text(f"{argument}: pass files, not directories"))
         try:
             relative = path.relative_to(root)
         except ValueError:
@@ -224,17 +219,21 @@ def _relative_paths(
                 try:
                     relative = resolved.relative_to(os.path.realpath(root))
                 except ValueError:
-                    parser.error(_safe_text(f"{argument}: path is outside the project root"))
+                    parser.error(safe_text(f"{argument}: path is outside the project root"))
         converted = relative.as_posix()
         if "\\" in converted:
-            parser.error(_safe_text(f"{argument}: backslashes are not supported in file paths"))
+            parser.error(safe_text(f"{argument}: backslashes are not supported in file paths"))
         relative_paths.append(converted)
     return relative_paths
 
 
 def _print_output(text: str) -> None:
     try:
-        print(text)
+        try:
+            print(text)
+        except UnicodeEncodeError:
+            encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+            print(text.encode(encoding, "backslashreplace").decode(encoding))
         if sys.stdout is not None:
             sys.stdout.flush()
     except OSError as error:

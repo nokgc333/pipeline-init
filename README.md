@@ -202,17 +202,20 @@ pipeline-init doctor
 pipeline-init --format json doctor . --ruleset game-ue
 ```
 
-`doctor [PATH]` searches for the nearest `pipeline.toml` from PATH upward (default `.`).
+`doctor [PATH]` searches for the nearest regular `pipeline.toml` file from PATH upward (default `.`).
 It never writes. It collects problems in this order: project configuration, ruleset,
 layout, exceptions, baseline, and enabled adapters. A failed check disables only dependent checks;
 an explicit `--ruleset` is validated even if project loading fails.
 Missing layout folders and adapter outputs suggest `pipeline-init init --add-missing`.
+Conflicting adapter output types, symlinks, and paths resolving outside the project are errors;
+`init --add-missing` would refuse them.
 Incomplete exception reviews are errors; expired exceptions and missing baseline paths are warnings.
-A newer schema minor version or any recorded ruleset version difference is a warning in `doctor`,
-including a major difference. Other commands retain their usual version compatibility checks.
+A newer schema minor version or a ruleset minor/patch difference is a warning.
+A ruleset major difference is an error: the project must be updated, as required by `check`.
 Unknown enabled adapter names are warnings; adapter loading or output validation failures are errors.
 
-Human output lists `severity: check: location: message`, followed by `N errors, M warnings`,
+Human output escapes non-printable characters and lists one problem per line as
+`severity: check: location: message`, followed by `N errors, M warnings`,
 or `No problems found` for a clean project. JSON uses the normal envelope with
 `result.problems` (`check`, `severity`, `location`, `message`) and `result.summary`
 (`error`, `warning`). Ordering is stable by check, location, then message.
@@ -234,6 +237,7 @@ Without `--output`, both formats print the schema itself, without an envelope.
 JSON mode uses the normal envelope with `result` containing `name` and `path`.
 Relative paths start at the current directory. Parent folders must already exist (exit `2` otherwise).
 Every existing destination, including directories and dangling symlinks, is refused (exit `4`).
+Invalid output paths, permission failures, and overlong names exit `2`; other I/O failures exit `5`.
 Failed writes remove the partial file. Success exits `0`.
 
 ## Adapters
@@ -358,7 +362,7 @@ Exit codes:
 
 - `0`: success; `doctor` has no errors (warnings are allowed).
 - `1`: error findings from `check`.
-- `2`: invalid command usage or arguments, an input that cannot be bumped, or a missing schema output parent.
+- `2`: invalid command usage or arguments, an input that cannot be bumped, or an unusable schema output path.
 - `3`: invalid configuration, ruleset, or adapter; `doctor` found errors.
 - `4`: filesystem conflict; operation stopped to prevent overwrite or unsafe folder creation.
 - `5`: unexpected internal error.

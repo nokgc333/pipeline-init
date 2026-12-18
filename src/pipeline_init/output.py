@@ -1,6 +1,7 @@
 """Render structured command results and error details."""
 
 import json
+import sys
 from dataclasses import dataclass
 from typing import Literal
 
@@ -53,3 +54,9 @@ def render_json(
 def error_details(error: PipelineInitError) -> dict[str, str | None]:
     """Extract the source, location, and reason of a configuration error."""
     return {"source": error.source, "location": error.location, "reason": error.reason}
+
+
+def safe_text(text: str) -> str:
+    escaped = "".join(char if char.isprintable() else repr(char)[1:-1] for char in text)
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    return escaped.encode(encoding, "backslashreplace").decode(encoding)

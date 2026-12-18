@@ -167,7 +167,7 @@ Output compatibility follows the same major/minor rules as IF-001.
 | --- | --- |
 | 0 | Success; no unbaselined errors from check or errors from doctor (warnings allowed) |
 | 1 | Error findings from `check` |
-| 2 | Invalid usage, unusable bump input, or missing schema output parent |
+| 2 | Invalid usage, unusable bump input, or unusable schema output path |
 | 3 | Invalid configuration, ruleset, or adapter |
 | 4 | Filesystem conflict; stopped to prevent overwrite or unsafe folder creation |
 | 5 | Unexpected internal error |
@@ -181,7 +181,9 @@ problems sort by that order, then location and message. Failures disable only de
 An explicit ruleset is validated even without a usable project configuration.
 Malformed input and filesystem read failures become problems rather than internal tracebacks.
 Newer schema minor versions use captured `ConfigWarning` diagnostics without printing Python warnings.
-All recorded ruleset version differences, including major differences, are warnings in doctor only.
+Ruleset resolution and project discovery use the same paths as check: only regular configuration
+files are selected. Major ruleset version differences are errors requiring a project update;
+minor/patch differences are warnings.
 Missing layout and adapter outputs warn with an add-missing hint; occupied layout folders error.
 Incomplete exception reviews error using the PI-X001 completeness rule; expired entries warn.
 Invalid baselines error and paths no longer present warn. Unknown enabled extension adapters warn;
@@ -189,6 +191,10 @@ registered adapter loading and output validation failures error. Disabled adapte
 Human output lists each problem and counts, or `No problems found`.
 JSON result is `{"problems": [...], "summary": {"error": N, "warning": M}}` in IF-002,
 with a null envelope error even for diagnosis errors. Any errors exit 3; otherwise exit 0.
+
+Adapter output type conflicts, symlinks, and paths resolving outside the project are errors,
+including conflicts in parent folders. A failed output check does not stop other output checks.
+Human diagnostics escape non-printable characters; JSON preserves the original strings.
 
 `schema {project,ruleset} [--output FILE]` delegates to application module `schema_export`;
 the core `schemas` package remains unchanged. Documents serialize as
@@ -198,6 +204,7 @@ File export uses `CreatedPaths.create_file` for exclusive UTF-8 creation with LF
 Existing paths of any kind, including dangling symlinks, conflict (exit 4).
 Missing parents are usage errors (exit 2); parent folders are never created.
 Human output is `Wrote <path>`; JSON uses IF-002 with `{"name": NAME, "path": FILE}`.
+Unusable output paths, permission errors, and overlong names exit 2; other I/O failures exit 5.
 Success exits 0 and unexpected internal failures exit 5.
 
 ### IF-003: Shared report format
