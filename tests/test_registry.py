@@ -416,3 +416,30 @@ def test_valid_portable_paths_are_preserved(parts: list[str]) -> None:
         registry.AdapterContext("sample", "generic", "1.0.0"),
     )
     assert plan.files == (registry.OutputFile(path, "text"),)
+
+
+@pytest.mark.parametrize("method", ["default_folders", "output_files"])
+def test_plan_rejects_non_tuple_outputs(method: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    registry = registry_module()
+    adapter = PlannedAdapter()
+    monkeypatch.setattr(adapter, method, lambda *args: [])
+    with pytest.raises(adapter_error(), match="expected tuples"):
+        registry.plan_outputs(adapter, registry.AdapterContext("sample", "generic", "1.0.0"))
+
+
+def test_plan_rejects_non_output_file() -> None:
+    registry = registry_module()
+    with pytest.raises(adapter_error(), match="expected OutputFile"):
+        registry.plan_outputs(
+            PlannedAdapter(files=("file.txt",)),
+            registry.AdapterContext("sample", "generic", "1.0.0"),
+        )
+
+
+def test_plan_accepts_maximum_path_length() -> None:
+    registry = registry_module()
+    path = "a" * 200
+    plan = registry.plan_outputs(
+        PlannedAdapter(folders=(path,)), registry.AdapterContext("sample", "generic", "1.0.0")
+    )
+    assert plan.folders == (path,)

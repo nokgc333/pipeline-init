@@ -2,7 +2,8 @@
 
 Implemented: IF-001 project configuration, including optional `project.ruleset_file`,
 and IF-002 JSON results and exit codes for `init`, the only current subcommand.
-IF-003, IF-004, and IF-005 remain planned.
+IF-004 adapter discovery and initialization are implemented; the three DCC implementations arrive next.
+IF-003 and IF-005 are described below.
 The public Python API and bundled rulesets are available; see the [README](../README.md).
 
 ## Purpose and scope
@@ -46,12 +47,13 @@ Windows coverage comes from CI; physical Windows testing is outside the current 
 ## Architecture
 
 The architecture keeps CLI, core, adapter, and configuration layers in one Python distribution.
-The adapter layer remains planned.
+The adapter registry is implemented; built-in DCC implementations arrive next.
 The CLI uses standard-library `argparse` and coordinates filesystem operations.
 The core accepts paths and rulesets and returns findings; it knows nothing about DCCs
 or version control.
-Planned adapters provide DCC-specific defaults and generated configuration files.
-They will be discovered through the `pipeline_init.adapters` entry-point group.
+Adapters provide DCC-specific defaults and generated configuration files.
+The application registry discovers them through the `pipeline_init.adapters` entry-point group
+and a built-in name-to-"module:attribute" table, using imports by string only.
 The shared configuration reader loads and validates the public configuration contract.
 The core and adapters depend on this reader, as do downstream tools.
 
@@ -60,14 +62,16 @@ with Unreal Engine, Houdini, and Blender without installing external packages.
 TOML is read using standard-library `tomllib`; paths use `pathlib`.
 [Layer tests](../tests/test_layers.py) enforce imports from entry to application to core.
 Core modules are `config`, `frozen`, `errors`, `rollback`, `schemas`, and `output`;
-application modules are `init` and `api`; entry modules are `cli`, `__main__`, and the package initializer.
+application modules include `init`, `registry`, and `api`; entry modules are `cli`, `__main__`, and the package initializer.
 The initializer imports only the public API. DCC SDK and version-control imports are forbidden.
-Direct adapter imports are forbidden outside the reserved adapter package; discovery remains planned.
+Static adapter imports are forbidden outside the adapter package; `registry` loads selected factories by name.
 
 ```mermaid
 flowchart TD
   CLI[CLI] --> CORE[Core]
-  CLI --> ADAPTERS[DCC adapters]
+  CLI --> INIT[Initialization]
+  INIT --> REGISTRY[Adapter registry]
+  REGISTRY --> ADAPTERS[DCC adapters]
   CORE --> CONFIG[Configuration reader]
   ADAPTERS --> CONFIG
   TOOLS[Six downstream tools] --> CONFIG
@@ -161,7 +165,7 @@ Output compatibility follows the same major/minor rules as IF-001.
 | 0 | Success; no violations |
 | 1 | Reserved for violations found by planned `check` |
 | 2 | Invalid command usage or arguments |
-| 3 | Invalid configuration or ruleset |
+| 3 | Invalid configuration, ruleset, or adapter |
 | 4 | Filesystem conflict; stopped to prevent overwrite or unsafe folder creation |
 | 5 | Unexpected internal error |
 
@@ -198,8 +202,32 @@ Timestamps use UTC ISO 8601; rule IDs use tool-specific prefixes (`PI-` here).
 ### IF-004: Adapter entry points
 
 Adapters register in the Python entry-point group `pipeline_init.adapters`.
-The shared adapter contract covers name, default folders, emitted files, and rule defaults.
-A future Maya adapter can register from another package without changes to the core.
+The entry-point value is a zero-argument callable returning an `Adapter` instance.
+The shared protocol and frozen `AdapterContext`, `OutputFile`, and `AdapterPlan` dataclasses
+live in application-layer `registry.py`, outside `adapters`, so application code can use
+the contract without violating the prohibition on static imports of adapter implementations.
+`Adapter` supplies `name`, `default_folders()`, `output_files(context)`, and `rule_defaults()`.
+Rule defaults must be a Mapping of JSON-compatible data; init does not apply them yet.
+Context contains project/ruleset names and the ruleset version, never absolute paths.
+
+`adapter_names()` lists sorted unique valid names without loading factories.
+Discovery runs only for initialization, leaving parser construction, `check`, and `bump` free of scans.
+`load_adapter()` rejects duplicate registrations and validates the instance contract.
+`BUILTIN_ADAPTERS` maps names to import strings, supporting plain source checkouts without
+installed entry-point metadata, including the DCC smoke script. The table is empty in this PR.
+The next PR supplies Houdini, Unreal, and Blender; third-party packages can add Maya without core changes.
+
+`plan_outputs()` validates relative POSIX paths of at most 200 characters, rejecting controls,
+backslashes, colons, empty/dot/parent segments, and duplicates within each output collection.
+Files contain text. Adapter failures become `AdapterError` (exit 3); process-control exceptions propagate.
+Adapters only generate files and folders and never launch a DCC.
+
+Initialization plans ruleset folders, adapter folders, output parents, adapter files, then
+`pipeline.toml`. Shared folders are deduplicated in order. Conflicts, including overlapping
+planned file/folder paths and outputs resolving outside the project, stop before writes (exit 4).
+`CreatedPaths` creates files exclusively and rolls back this run's writes on failure.
+Dry runs list the same entries. Add-missing uses enabled configured adapters and preserves
+existing regular output files; output symlinks and directories remain conflicts.
 
 ### IF-005: Standard-input path lists
 

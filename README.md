@@ -23,7 +23,7 @@ Implemented:
 - Safety checks, rollback on write failure, and immutable loaded configuration. No runtime dependencies; Python 3.11 or newer is required.
 
 Next: DCC adapters for Houdini, Unreal Engine, and Blender, and `doctor` / `schema` commands.
-DCC settings can be stored and read now; adapter-generated files are still planned.
+DCC settings and third-party adapter files are supported; the three built-in adapters arrive next.
 
 ## Quickstart
 
@@ -192,6 +192,34 @@ and `applied` in the usual `result` envelope. Exit codes are `0` for success,
 ruleset errors (including a file template without a version token), `4` for conflicts,
 and `5` for internal errors. Dry runs and rejected operations write nothing.
 
+## Adapters
+
+Third-party packages register a zero-argument factory (a class or function) in their `pyproject.toml`:
+
+```toml
+[project.entry-points."pipeline_init.adapters"]
+dummy = "dummy_adapter:factory"
+```
+
+The factory returns an adapter with `name = "dummy"` and these methods:
+
+- `default_folders() -> tuple[str, ...]`: project-relative folders.
+- `output_files(context: AdapterContext) -> tuple[OutputFile, ...]`: portable text files.
+- `rule_defaults() -> Mapping[str, object]`: JSON-compatible naming defaults; not applied by `init` yet.
+
+Import `AdapterContext` and `OutputFile(path, content)` from `pipeline_init.registry`.
+Context contains only `project_name`, `ruleset_name`, and `ruleset_version`, without absolute paths.
+Names match `[a-z][a-z0-9_-]{0,31}`. Paths use relative POSIX syntax, at most 200 characters,
+without empty, `.` or `..` segments, backslashes, colons, or control characters.
+Duplicate registrations and invalid outputs are rejected before writing.
+After installing the package in the CLI's Python environment, select it with `--dcc dummy`.
+Adapters only generate folders and files; they never start a DCC.
+Built-in Houdini, Unreal Engine, and Blender adapters arrive in the next PR.
+
+`init` refuses existing output paths. `--dry-run` previews the same ordered writes.
+`--add-missing` uses enabled DCCs in `pipeline.toml`, adds missing folders and adapter files,
+and preserves existing regular files, including user edits. Output symlinks and directories are conflicts.
+
 ## Python API
 
 Run this after the quickstart, from the same directory.
@@ -233,9 +261,9 @@ Global options go before the subcommand.
 - `check --all`: Check project files from the discovered root. Skip hidden, excluded, and symlinked directories; fail with exit code `3` if a directory cannot be listed. Cannot be combined with PATH or `--stdin`.
 - `--name NAME`: Set the project name.
 - `--ruleset RULESET`: Use `game-ue`, `generic`, or a TOML file path.
-- `--dcc {houdini,unreal,blender}`: Enable a DCC in the configuration. Repeat for multiple DCCs.
+- `--dcc NAME`: Enable `houdini`, `unreal`, `blender`, or a discovered adapter in the configuration. Repeat for multiple DCCs.
 - `--dry-run`: Show planned paths without writing.
-- `--add-missing`: Add missing ruleset folders to an existing project. Leave `pipeline.toml` unchanged. An optional `--ruleset` overrides resolution, but its name must match `project.ruleset`; `--name` and `--dcc` are rejected.
+- `--add-missing`: Add missing ruleset/adapter folders and adapter files to an existing project; preserve existing regular files. Leave `pipeline.toml` unchanged. An optional `--ruleset` overrides resolution, but its name must match `project.ruleset`; `--name` and `--dcc` are rejected.
 - `--format {human,json}`: Global option; default is `human`.
 - `--debug`: Global option; show tracebacks for unexpected errors.
 - `--version`: Show the package version.
@@ -252,7 +280,7 @@ Exit codes:
 - `0`: success.
 - `1`: error findings from `check`.
 - `2`: invalid command usage or arguments, or an input that cannot be bumped.
-- `3`: invalid configuration or ruleset.
+- `3`: invalid configuration, ruleset, or adapter.
 - `4`: filesystem conflict; operation stopped to prevent overwrite or unsafe folder creation.
 - `5`: unexpected internal error.
 

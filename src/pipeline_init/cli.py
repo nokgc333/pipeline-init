@@ -34,6 +34,7 @@ from pipeline_init.output import (
     error_details,
     render_json,
 )
+from pipeline_init.registry import adapter_names
 from pipeline_init.report import build_report
 from pipeline_init.scan import scan_project
 
@@ -71,7 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="add missing ruleset folders to an existing project",
     )
-    init.add_argument("--dcc", action="append", choices=DCC_NAMES, help="enable a DCC")
+    init.add_argument("--dcc", action="append", help="enable a DCC")
     init.add_argument("--dry-run", action="store_true", help="show planned paths without writing")
     bump_parser = commands.add_parser("bump", help="copy a file to its next version")
     bump_parser.add_argument(
@@ -325,6 +326,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         missing = [f"--{key}" for key in ("name", "ruleset") if getattr(args, key) is None]
         if missing:
             parser.error(f"the following arguments are required: {', '.join(missing)}")
+    if args.dcc:
+        accepted = tuple(dict.fromkeys((*DCC_NAMES, *adapter_names())))
+        for dcc in args.dcc:
+            if dcc not in accepted:
+                parser.error(
+                    f"argument --dcc: invalid choice: {dcc!r} (choose from {', '.join(accepted)})"
+                )
     return run(
         args.command,
         lambda: (

@@ -440,3 +440,33 @@ def test_init_never_writes_outside_target(path: str) -> None:
             assert init_project(target, "sample", "generic", ["dummy"]).exit_code == 0
             assert (target / path).read_bytes() == b"text"
         assert all(child == target for child in root.iterdir())
+
+
+@pytest.mark.parametrize("add_missing", [False, True])
+@pytest.mark.parametrize("loop", [False, True])
+def test_output_symlink_within_project_is_refused(
+    installed_adapter: AdapterDistribution, tmp_path: Path, add_missing: bool, loop: bool
+) -> None:
+    target = tmp_path / "project"
+    if add_missing:
+        existing_project(target)
+    else:
+        target.mkdir()
+    output = target / "settings/dummy.txt"
+    output.parent.mkdir()
+    original = target / "original.txt"
+    original.write_bytes(b"keep")
+    symlink(output, output if loop else original)
+    before = snapshot(tmp_path)
+    argv = ["init", str(target), "--add-missing"] if add_missing else init_args(target, "dummy")
+    assert main(argv) == 4
+    assert snapshot(tmp_path) == before
+
+
+def test_output_parent_cannot_replace_config(
+    installed_adapter: AdapterDistribution, tmp_path: Path
+) -> None:
+    installed_adapter.install(DUMMY_SOURCE.replace("settings/dummy.txt", "pipeline.toml/child.txt"))
+    before = snapshot(tmp_path)
+    assert main(init_args(tmp_path / "project", "dummy")) == 4
+    assert snapshot(tmp_path) == before

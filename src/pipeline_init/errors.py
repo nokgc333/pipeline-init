@@ -17,3 +17,7 @@ class ConflictError(PipelineInitError):
 
 class BumpInputError(PipelineInitError):
     """The input cannot be bumped safely."""
+
+
+class AdapterError(PipelineInitError):
+    """Invalid adapter registration, contract, or output."""

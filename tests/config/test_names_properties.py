@@ -1,9 +1,15 @@
-from hypothesis import given, settings
+from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
 from pipeline_init.config.names import NameMismatchError, NameRule
 from pipeline_init.config.templates import parse_template
-from pipeline_init.config.tokens import DEFAULT_NAME_PATTERN, Token, TokenKind
+from pipeline_init.config.tokens import (
+    DEFAULT_NAME_PATTERN,
+    Token,
+    TokenKind,
+    unsafe_path_reason,
+    unsafe_value_reason,
+)
 
 
 def example_rule() -> NameRule:
@@ -44,7 +50,10 @@ def test_format_inverts_parse(text: str) -> None:
     a=st.from_regex("[a-z_]+", fullmatch=True),
     b=st.from_regex("[a-z_]+", fullmatch=True),
 )
+@example(a="a", b="b_c")
 def test_ambiguous_values_are_rejected(a: str, b: str) -> None:
+    assume(unsafe_value_reason(a) is None and unsafe_value_reason(b) is None)
+    assume(unsafe_path_reason(f"{a}_{b}") is None)
     rule = NameRule.build(
         template=parse_template(source="{a}_{b}"),
         tokens=(

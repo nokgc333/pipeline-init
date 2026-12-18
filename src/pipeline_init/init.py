@@ -20,6 +20,13 @@ from pipeline_init.config.rulesets import (
 )
 from pipeline_init.errors import ConflictError
 from pipeline_init.output import CommandResult
+from pipeline_init.registry import (
+    AdapterContext,
+    OutputFile,
+    adapter_names,
+    load_adapter,
+    plan_outputs,
+)
 from pipeline_init.rollback import CreatedPaths
 
 _FOLDER_CONFLICT = "exists and is not a directory; nothing was written"
@@ -70,20 +77,82 @@ def _create_folders(target: Path, folders: list[Path], paths: CreatedPaths) -> N
             ) from error
 
 
+def _plan_adapters(
+    target: Path, name: str, ruleset: Ruleset, dccs: Sequence[str], *, add_missing: bool = False
+) -> tuple[list[Path], list[OutputFile]]:
+    available = adapter_names()
+    context = AdapterContext(name, ruleset.name, ruleset.version)
+    plans = [
+        plan_outputs(load_adapter(dcc), context) for dcc in dict.fromkeys(dccs) if dcc in available
+    ]
+    folders = list(ruleset.folders)
+    files = [file for plan in plans for file in plan.files]
+    folders.extend(folder for plan in plans for folder in plan.folders)
+    folders.extend(
+        parent.as_posix() for file in files for parent in reversed(Path(file.path).parents[:-1])
+    )
+    folder_paths = {
+        parent for folder in folders for parent in (Path(folder), *Path(folder).parents[:-1])
+    }
+    if Path(CONFIG_FILENAME) in folder_paths:
+        raise _file_conflict(target / CONFIG_FILENAME, CONFIG_FILENAME)
+    seen = {Path(CONFIG_FILENAME)}
+    missing = []
+    for file in files:
+        relative = Path(file.path)
+        path = target / relative
+        if relative in seen or relative in folder_paths:
+            raise _file_conflict(path, file.path)
+        seen.add(relative)
+        if path.is_symlink():
+            raise _file_conflict(path, file.path)
+        if not path.resolve().is_relative_to(target.resolve()):
+            raise ConflictError(str(path), file.path, _FOLDER_ESCAPE)
+        if path.exists():
+            if add_missing and path.is_file():
+                continue
+            raise _file_conflict(path, file.path)
+        missing.append(file)
+    return _plan_folders(target, tuple(folders)), missing
+
+
+def _file_conflict(path: Path, relative: str) -> ConflictError:
+    return ConflictError(
+        str(path), relative, "already exists or conflicts with planned paths; nothing was written"
+    )
+
+
+def _create_files(target: Path, files: list[OutputFile], paths: CreatedPaths) -> None:
+    for file in files:
+        path = target / file.path
+        try:
+            with paths.create_file(path) as stream:
+                stream.write(file.content)
+        except FileExistsError as error:
+            raise _file_conflict(path, file.path) from error
+
+
 def add_missing_folders(
     target: Path, ruleset: str | None, *, dry_run: bool = False
 ) -> CommandResult:
-    """Create the ruleset folders an existing project lacks, leaving pipeline.toml untouched."""
+    """Create missing folders and adapter files, leaving existing files untouched."""
     config = target / CONFIG_FILENAME
     if not config.is_file():
         raise ConfigError(str(config), CONFIG_FILENAME, "not found; run init without --add-missing")
     project = load_config(config)
     resolved = resolve_project_ruleset(ruleset, project, str(config))
-    folders = _plan_folders(target, resolved.folders)
+    folders, files = _plan_adapters(
+        target,
+        project.name,
+        resolved,
+        [dcc.name for dcc in project.dcc.values() if dcc.enabled],
+        add_missing=True,
+    )
     if not dry_run:
         with CreatedPaths() as paths:
             _create_folders(target, folders, paths)
-    created = list(map(str, folders))
+            _create_files(target, files, paths)
+    created = [*map(str, folders), *(str(target / file.path) for file in files)]
     action = "would create" if dry_run else "created"
     return CommandResult(
         0,
@@ -117,14 +186,16 @@ def init_project(
     conflict = ConflictError(str(config), CONFIG_FILENAME, "already exists; nothing was written")
     if config.exists() or config.is_symlink():
         raise conflict
-    folders = _plan_folders(target, resolved.folders)
+    folders, files = _plan_adapters(target, name, resolved, dccs)
     created = [] if target.exists() else [str(target)]
     created.extend(map(str, folders))
+    created.extend(str(target / file.path) for file in files)
     created.append(str(config))
     if not dry_run:
         with CreatedPaths() as paths:
             paths.mkdir(target)
             _create_folders(target, folders, paths)
+            _create_files(target, files, paths)
             try:
                 with paths.create_file(config) as stream:
                     stream.write(text)
