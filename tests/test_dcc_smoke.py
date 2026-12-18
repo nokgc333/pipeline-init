@@ -22,6 +22,7 @@ CHECKS = {
     "is_excluded",
     "load_schema",
     "load_time",
+    "adapters",
 }
 
 
@@ -30,16 +31,18 @@ def test_dcc_smoke(console: bool, tmp_path: Path) -> None:
     """A checkout produces exactly one successful JSON line with all checks passing."""
     checkout = tmp_path / "checkout"
     shutil.copytree(ROOT / "src" / "pipeline_init", checkout / "src" / "pipeline_init")
-    command = [sys.executable, str(SCRIPT)]
+    command = [sys.executable, "-B", str(SCRIPT)]
     if console:
         code = (
             "try:\n"
             f"    exec(open({str(SCRIPT)!r}, encoding='utf-8').read(), "
             "{'__name__': 'dcc_smoke'})\n"
+            "    import sys\n"
+            "    assert not {'hou', 'bpy', 'unreal', 'maya'} & set(sys.modules)\n"
             "except SystemExit as error:\n"
             "    raise RuntimeError('Smoke script attempted to exit the DCC') from error\n"
         )
-        command = [sys.executable, "-c", code]
+        command = [sys.executable, "-B", "-c", code]
     result = subprocess.run(
         command,
         env={**os.environ, "PIPELINE_INIT_SRC": str(checkout)},
@@ -62,6 +65,7 @@ def test_dcc_smoke(console: bool, tmp_path: Path) -> None:
     assert report["pipeline_init"]
     assert report["source"] == str(checkout)
     assert Path(report["module_file"]).is_relative_to(checkout / "src" / "pipeline_init")
+    assert not list(checkout.rglob("__pycache__"))
 
 
 def test_dcc_smoke_import_failure() -> None:
@@ -76,7 +80,7 @@ def test_dcc_smoke_import_failure() -> None:
         f"runpy.run_path({str(SCRIPT)!r}, run_name='__main__')"
     )
     result = subprocess.run(
-        [sys.executable, "-c", code],
+        [sys.executable, "-B", "-c", code],
         env={key: value for key, value in os.environ.items() if key != "PIPELINE_INIT_SRC"},
         capture_output=True,
         text=True,
@@ -101,7 +105,7 @@ def test_dcc_smoke_wheel(tmp_path: Path, suffix: str) -> None:
             if path.is_file() and "__pycache__" not in path.parts:
                 archive.write(path, path.relative_to(ROOT / "src"))
     result = subprocess.run(
-        [sys.executable, str(SCRIPT)],
+        [sys.executable, "-B", str(SCRIPT)],
         env={**os.environ, "PIPELINE_INIT_SRC": str(wheel)},
         capture_output=True,
         text=True,
@@ -115,6 +119,7 @@ def test_dcc_smoke_wheel(tmp_path: Path, suffix: str) -> None:
     assert report["error"] is None
     assert report["source"] == str(wheel)
     assert report["module_file"].startswith(str(wheel) + os.sep)
+    assert set(report["checks"]) == CHECKS
     assert all(report["checks"].values())
 
 
@@ -124,7 +129,7 @@ def test_dcc_smoke_invalid_source(tmp_path: Path, exists: bool) -> None:
     if exists:
         source.mkdir()
     result = subprocess.run(
-        [sys.executable, str(SCRIPT)],
+        [sys.executable, "-B", str(SCRIPT)],
         env={**os.environ, "PIPELINE_INIT_SRC": str(source)},
         capture_output=True,
         text=True,
@@ -149,7 +154,7 @@ def test_dcc_smoke_already_imported() -> None:
         "{'__name__': 'dcc_smoke'})"
     )
     result = subprocess.run(
-        [sys.executable, "-c", code],
+        [sys.executable, "-B", "-c", code],
         env={**os.environ, "PIPELINE_INIT_SRC": str(ROOT)},
         capture_output=True,
         text=True,
@@ -181,7 +186,7 @@ def test_dcc_smoke_wrong_import_source(tmp_path: Path) -> None:
         "{'__name__': '__main__'})"
     )
     result = subprocess.run(
-        [sys.executable, "-c", code],
+        [sys.executable, "-B", "-c", code],
         env={**os.environ, "PIPELINE_INIT_SRC": str(checkout)},
         capture_output=True,
         text=True,

@@ -1,6 +1,7 @@
 """Check source imports statically, including imports inside functions."""
 
 import ast
+import sys
 from importlib.util import resolve_name
 from pathlib import Path
 
@@ -77,6 +78,13 @@ def _violations(source: str, path: Path) -> list[str]:
                 rules.add("adapters import forbidden outside adapters")
             if target != "pipeline_init" and not target.startswith("pipeline_init."):
                 continue
+            if module.startswith("pipeline_init.adapters.") and not (
+                target == "pipeline_init.registry"
+                or target.startswith("pipeline_init.registry.")
+                or target == "pipeline_init.adapters._json"
+                or target.startswith("pipeline_init.adapters._json.")
+            ):
+                rules.add("adapters import only registry and shared JSON helper")
             if _layer(module) == "core" and _layer(target) in {"application", "entry"}:
                 rules.add("core imports application/entry")
             if _layer(module) == "application" and _layer(target) == "entry":
@@ -105,6 +113,15 @@ def test_source_layers() -> None:
     ("module", "source", "rule"),
     [
         ("config/check.py", "import pipeline_init.cli", "core imports application/entry"),
+        *[
+            ("adapters/houdini.py", source, "adapters import only registry and shared JSON helper")
+            for source in (
+                "from pipeline_init.config.project import load_config",
+                "from ..api import load",
+                "from pipeline_init import Project",
+                "from .unreal import factory",
+            )
+        ],
         ("config/check.py", "from .. import cli", "core imports application/entry"),
         ("config/check.py", "from pipeline_init import Project", "core imports application/entry"),
         ("init.py", "from . import load", "application imports entry"),
@@ -174,7 +191,8 @@ def test_checker_collects_all_violations() -> None:
         ("report.py", "from pipeline_init import __version__"),
         ("cli.py", "from .api import load"),
         ("config/check.py", "from ..errors import PipelineInitError"),
-        ("adapters/dcc.py", "from . import helper"),
+        ("adapters/dcc.py", "from . import _json"),
+        ("adapters/dcc.py", "from ._json import render_json"),
         ("output.py", "import pathlib\ntext = 'import hou'"),
     ],
 )
@@ -186,3 +204,33 @@ def test_checker_allows(module: str, source: str) -> None:
 def test_every_module_has_a_layer() -> None:
     """A new top-level module must be placed in a layer, or it would never be checked."""
     assert SUBMODULES - RESERVED <= CORE | APPLICATION | ENTRY
+
+
+@pytest.mark.parametrize("name", ["blender", "houdini", "unreal"])
+def test_builtin_adapter_dependencies(name: str) -> None:
+    """Require each implementation to depend only on registry, its helper, and stdlib."""
+    path = Path("pipeline_init/adapters") / f"{name}.py"
+    source_path = ROOT / path
+    assert source_path.is_file(), f"missing built-in adapter: {path}"
+    source = source_path.read_text(encoding="utf-8")
+    assert _violations(source, path) == []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            modules = [node.module or ""]
+        else:
+            continue
+        assert all(
+            module.split(".")[0] in sys.stdlib_module_names | {"pipeline_init"}
+            for module in modules
+        ), modules
+
+
+def test_adapter_package_initializer_is_docstring_only() -> None:
+    """Keep package initialization free of eager imports and executable behavior."""
+    path = ROOT / "pipeline_init/adapters/__init__.py"
+    assert path.is_file(), "missing adapters package"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    assert ast.get_docstring(tree)
+    assert len(tree.body) == 1
