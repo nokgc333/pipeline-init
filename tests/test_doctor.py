@@ -407,7 +407,7 @@ def test_malformed_inputs_never_raise(
                     raise PermissionError("test read denied")
                 return original(self, encoding=encoding, errors=errors)
 
-            monkeypatch.setattr(Path, "open", deny)
+            monkeypatch.setattr(Path, "read_text", deny)
     result = diagnose(root)
     items = problems(result)
     expected = dict(zip(INPUTS, ("project", "ruleset", "exceptions", "baseline"), strict=True))

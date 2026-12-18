@@ -1,7 +1,8 @@
 # Design
 
 Implemented: IF-001 project configuration, including optional `project.ruleset_file`,
-and IF-002 JSON results and exit codes for `init`, the only current subcommand.
+and IF-002 JSON results and exit codes for `init`, `check`, `bump`, `doctor`, and file schema exports.
+Beta features are complete except for real-DCC acceptance checks.
 IF-004 discovery, initialization, and the Houdini, Unreal Engine, and Blender adapters are implemented.
 IF-003 and IF-005 are described below.
 The public Python API and bundled rulesets are available; see the [README](../README.md).
@@ -63,7 +64,7 @@ with Unreal Engine, Houdini, and Blender without installing external packages.
 TOML is read using standard-library `tomllib`; paths use `pathlib`.
 [Layer tests](../tests/test_layers.py) enforce imports from entry to application to core.
 Core modules are `config`, `frozen`, `errors`, `rollback`, `schemas`, and `output`;
-application modules include `init`, `registry`, and `api`; entry modules are `cli`, `__main__`, and the package initializer.
+application modules include `init`, `registry`, `api`, `doctor`, and `schema_export`; entry modules are `cli`, `__main__`, and the package initializer.
 The initializer imports only the public API. DCC SDK and version-control imports are forbidden.
 Static adapter imports are forbidden outside the adapter package; `registry` loads selected factories by name.
 
@@ -152,7 +153,8 @@ path safety, glob validity, and ruleset resolution. Loading uses those parsers, 
 
 ### IF-002: Machine output and exit codes
 
-The implemented `init` command supports the global `--format json` option before the subcommand.
+Commands support the global `--format json` option before the subcommand.
+The exception is `schema NAME` without `--output`: both formats emit the raw schema document.
 [Output rendering](../src/pipeline_init/output.py) emits one document with `schema_version` (`"1.0"`),
 `command`, `exit_code`, `result`, and `error`.
 Success has a result and null error; handled failures have a null result and error details
@@ -163,12 +165,40 @@ Output compatibility follows the same major/minor rules as IF-001.
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Success; no violations |
-| 1 | Reserved for violations found by planned `check` |
-| 2 | Invalid command usage or arguments |
+| 0 | Success; no unbaselined errors from check or errors from doctor (warnings allowed) |
+| 1 | Error findings from `check` |
+| 2 | Invalid usage, unusable bump input, or missing schema output parent |
 | 3 | Invalid configuration, ruleset, or adapter |
 | 4 | Filesystem conflict; stopped to prevent overwrite or unsafe folder creation |
 | 5 | Unexpected internal error |
+
+### FR-009: Doctor and schema export
+
+`doctor [PATH] [--ruleset R]` is read-only and discovers the nearest ancestor project.
+Its frozen `Problem` record contains `check`, `severity` (`error` or `warning`), `location`,
+and `message`. Checks run in project, ruleset, layout, exceptions, baseline, adapters order;
+problems sort by that order, then location and message. Failures disable only dependent checks.
+An explicit ruleset is validated even without a usable project configuration.
+Malformed input and filesystem read failures become problems rather than internal tracebacks.
+Newer schema minor versions use captured `ConfigWarning` diagnostics without printing Python warnings.
+All recorded ruleset version differences, including major differences, are warnings in doctor only.
+Missing layout and adapter outputs warn with an add-missing hint; occupied layout folders error.
+Incomplete exception reviews error using the PI-X001 completeness rule; expired entries warn.
+Invalid baselines error and paths no longer present warn. Unknown enabled extension adapters warn;
+registered adapter loading and output validation failures error. Disabled adapters are ignored.
+Human output lists each problem and counts, or `No problems found`.
+JSON result is `{"problems": [...], "summary": {"error": N, "warning": M}}` in IF-002,
+with a null envelope error even for diagnosis errors. Any errors exit 3; otherwise exit 0.
+
+`schema {project,ruleset} [--output FILE]` delegates to application module `schema_export`;
+the core `schemas` package remains unchanged. Documents serialize as
+`json.dumps(doc, indent=2, ensure_ascii=False) + "\n"` in both output formats.
+Without a file, stdout contains that document without IF-002 wrapping.
+File export uses `CreatedPaths.create_file` for exclusive UTF-8 creation with LF newlines and rollback.
+Existing paths of any kind, including dangling symlinks, conflict (exit 4).
+Missing parents are usage errors (exit 2); parent folders are never created.
+Human output is `Wrote <path>`; JSON uses IF-002 with `{"name": NAME, "path": FILE}`.
+Success exits 0 and unexpected internal failures exit 5.
 
 ### IF-003: Shared report format
 
@@ -212,7 +242,7 @@ Rule defaults must be a Mapping of JSON-compatible data; init does not apply the
 Context contains project/ruleset names and the ruleset version, never absolute paths.
 
 `adapter_names()` lists sorted unique valid names without loading factories.
-Discovery runs only for initialization, leaving parser construction, `check`, and `bump` free of scans.
+Discovery runs for initialization and diagnosis, leaving parser construction, `check`, and `bump` free of scans.
 `load_adapter()` rejects duplicate registrations and validates the instance contract.
 `BUILTIN_ADAPTERS` maps names to import strings, supporting plain source checkouts without
 installed entry-point metadata, including the DCC smoke script. The table contains Blender,

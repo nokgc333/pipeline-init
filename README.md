@@ -7,12 +7,14 @@ Project scaffolding, naming-convention checks and safe version bumps for game pi
 
 ## Status
 
-Pre-alpha. Project initialization, file checks, version bumps, and the shared configuration
-reader work today.
+Beta features are complete except for verification inside real DCCs. Project initialization,
+file checks, version bumps, diagnosis, schema export, and the shared configuration reader work today.
 v1.0 is targeted for late December 2026.
 
 Implemented:
 
+- `doctor`: collect configuration and project health problems without writing.
+- `schema`: print or exclusively create a bundled JSON Schema document.
 - `bump`: preview the next version or copy it with `--apply`.
 - `check`: check file naming, placement, case collisions, and portability without writing files.
 - `init`: create folders and `pipeline.toml`, preview with `--dry-run`, or add missing folders with `--add-missing`.
@@ -22,7 +24,6 @@ Implemented:
 - Bundled JSON Schemas for project configuration and rulesets. Runtime validation also checks constraints that schemas cannot express.
 - Safety checks, rollback on write failure, and immutable loaded configuration. No runtime dependencies; Python 3.11 or newer is required.
 
-Next: `doctor` / `schema` commands.
 Houdini, Unreal Engine, and Blender adapters are built in; third-party adapters are also supported.
 
 ## Quickstart
@@ -192,6 +193,49 @@ and `applied` in the usual `result` envelope. Exit codes are `0` for success,
 ruleset errors (including a file template without a version token), `4` for conflicts,
 and `5` for internal errors. Dry runs and rejected operations write nothing.
 
+## Doctor
+
+After the quickstart, run from inside `sample-game`:
+
+```sh
+pipeline-init doctor
+pipeline-init --format json doctor . --ruleset game-ue
+```
+
+`doctor [PATH]` searches for the nearest `pipeline.toml` from PATH upward (default `.`).
+It never writes. It collects problems in this order: project configuration, ruleset,
+layout, exceptions, baseline, and enabled adapters. A failed check disables only dependent checks;
+an explicit `--ruleset` is validated even if project loading fails.
+Missing layout folders and adapter outputs suggest `pipeline-init init --add-missing`.
+Incomplete exception reviews are errors; expired exceptions and missing baseline paths are warnings.
+A newer schema minor version or any recorded ruleset version difference is a warning in `doctor`,
+including a major difference. Other commands retain their usual version compatibility checks.
+Unknown enabled adapter names are warnings; adapter loading or output validation failures are errors.
+
+Human output lists `severity: check: location: message`, followed by `N errors, M warnings`,
+or `No problems found` for a clean project. JSON uses the normal envelope with
+`result.problems` (`check`, `severity`, `location`, `message`) and `result.summary`
+(`error`, `warning`). Ordering is stable by check, location, then message.
+Errors exit `3`; warnings alone and clean projects exit `0`.
+
+## Schema
+
+Run in a scratch directory where `project.schema.json` does not exist:
+
+```sh
+pipeline-init schema project --output project.schema.json
+pipeline-init schema ruleset
+pipeline-init --format json schema project
+```
+
+`schema NAME` exports the bundled Draft 2020-12 document for `project` or `ruleset`.
+Without `--output`, both formats print the schema itself, without an envelope.
+`--output FILE` writes UTF-8 with LF newlines and prints `Wrote <path>`;
+JSON mode uses the normal envelope with `result` containing `name` and `path`.
+Relative paths start at the current directory. Parent folders must already exist (exit `2` otherwise).
+Every existing destination, including directories and dangling symlinks, is refused (exit `4`).
+Failed writes remove the partial file. Success exits `0`.
+
 ## Adapters
 
 Third-party packages register a zero-argument factory (a class or function) in their `pyproject.toml`:
@@ -282,11 +326,13 @@ True
 
 ## CLI reference
 
-`init`, `check`, and `bump` are available.
+`init`, `check`, `bump`, `doctor`, and `schema` are available.
 Global options go before the subcommand.
 
 - `init [path]`: Create a project; path defaults to `.`. Requires `--name` and `--ruleset` unless using `--add-missing`.
 - `check [--ruleset RULESET] PATH...`: Check one or more file paths without writing. Discover the project from the current directory upwards. Paths are relative to the current directory or absolute; files need not exist. Directories and paths outside the project are rejected.
+- `doctor [PATH] [--ruleset R]`: Diagnose project health without writing; PATH defaults to `.`.
+- `schema {project,ruleset} [--output FILE]`: Print a schema document or write a new file.
 - `bump PATH [--apply] [--ruleset R]`: Preview the next version path; `--apply` copies it.
 - `check --stdin`: Read file paths from standard input, separated by newlines. Strip one trailing CR per line and skip empty items. Cannot be combined with PATH or `--all`.
 - `check --stdin -z`: Read NUL-separated paths instead of lines. `-z` requires `--stdin`.
@@ -299,20 +345,21 @@ Global options go before the subcommand.
 - `--format {human,json}`: Global option; default is `human`.
 - `--debug`: Global option; show tracebacks for unexpected errors.
 - `--version`: Show the package version.
-- `-h`, `--help`: Show help for the CLI, `init`, `check`, or `bump`.
+- `-h`, `--help`: Show help for the CLI or any subcommand.
 
 `--format json` writes one JSON document to stdout for command results and handled errors.
 It contains `schema_version`, `command`, `exit_code`, `result`, and `error`.
 For `check`, `result` is an IF-003 `pipeline-report` with a UTC creation time, summary, and findings.
 Human output lists findings followed by the error count, or `No problems found`.
+`schema` without `--output` prints raw schema data even in JSON mode.
 Diagnostics go to stderr. Argument errors and help use argparse text, even in JSON mode.
 
 Exit codes:
 
-- `0`: success.
+- `0`: success; `doctor` has no errors (warnings are allowed).
 - `1`: error findings from `check`.
-- `2`: invalid command usage or arguments, or an input that cannot be bumped.
-- `3`: invalid configuration, ruleset, or adapter.
+- `2`: invalid command usage or arguments, an input that cannot be bumped, or a missing schema output parent.
+- `3`: invalid configuration, ruleset, or adapter; `doctor` found errors.
 - `4`: filesystem conflict; operation stopped to prevent overwrite or unsafe folder creation.
 - `5`: unexpected internal error.
 
