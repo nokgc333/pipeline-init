@@ -7,7 +7,9 @@ This manual check exercises public APIs without importing any DCC module.
 It creates a temporary game-ue project with Houdini, Unreal, and Blender enabled,
 then checks load, format, parse, DCC settings, placement, exclusions, and both JSON schemas.
 The additional `adapters` check plans all three adapters through the public registry and parses
-their JSON without writing those planned outputs or importing DCC modules.
+their JSON in memory, then reads back each file and compares its content with the plan.
+The smoke script's own `init_project` call writes these files inside its temporary project,
+which is removed afterwards. No DCC modules are imported.
 The temporary directory is removed even when a check fails.
 Imports disable bytecode writes so the source checkout remains untouched.
 
@@ -156,9 +158,8 @@ pipeline-init init adapter-demo --name adapter-demo --ruleset game-ue --dcc houd
 
 1. Houdini: set `HOUDINI_PACKAGE_DIR` to the absolute path of `adapter-demo/houdini/packages`
    in the shell used to launch a fresh Houdini session. In its Python console run
-   `print(hou.getenv("JOB"))`, `print(hou.getenv("PIPELINE_INIT_PROJECT"))`, and
-   `print(hou.getenv("PIPELINE_INIT_NAME"))`. Confirm the first two resolve to the generated
-   project root and the last is `adapter-demo`. Move the whole project, update
+   `print(hou.getenv("JOB"))` and `print(hou.getenv("PIPELINE_INIT_PROJECT"))`.
+   Confirm both resolve to the generated project root. Move the whole project, update
    `HOUDINI_PACKAGE_DIR`, restart, and repeat to check relocation.
 2. Unreal: inspect `Config/pipeline-init-unreal.json` and the six generated `Content/` folders.
    With `ue-import-validator` available, configure it to read this JSON and confirm content_root,

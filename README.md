@@ -227,8 +227,8 @@ These outputs supplement the selected ruleset's folders.
 
 - Houdini: creates `houdini/packages/` and `houdini/packages/pipeline_init.json`.
   Point `HOUDINI_PACKAGE_DIR` at `<project>/houdini/packages` before starting Houdini.
-  The package sets `JOB` and `PIPELINE_INIT_PROJECT` to `$HOUDINI_PACKAGE_PATH/../..`
-  and `PIPELINE_INIT_NAME` to the project name, keeping the project relocatable.
+  The package sets `JOB` and `PIPELINE_INIT_PROJECT` to `$HOUDINI_PACKAGE_PATH/../..`,
+  keeping the project relocatable.
 - Unreal Engine: creates `Config/` and `Content/Blueprints/`, `Content/Characters/`,
   `Content/Environments/`, `Content/Materials/`, `Content/Props/`, `Content/Textures/`,
   plus `Config/pipeline-init-unreal.json` for `ue-import-validator`.
@@ -236,6 +236,14 @@ These outputs supplement the selected ruleset's folders.
 - Blender: creates `blender/libraries/`, `blender/textures/`, and `blender/pipeline-init.json`.
   The JSON describes defaults that a tool or add-on reads, with paths relative to the project root.
   No startup script is generated and nothing executes in Blender.
+
+`init` does not check generated files and folders against the ruleset when writing them.
+If a custom ruleset's `[placement]` covers `houdini`, `Config`, `Content`, or `blender`,
+`check --all` can report these outputs. For such rulesets, add top-level `exclude` globs:
+
+```toml
+exclude = ["Config/**", "houdini/**", "blender/**", "Content/**"]
+```
 
 Generated files are **not yet verified inside the real DCCs**; the author's checks are pending.
 See [the manual adapter output check](docs/dcc-check.md#adapter-output-check).

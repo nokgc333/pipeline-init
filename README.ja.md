@@ -230,8 +230,8 @@ CLIと同じPython環境にパッケージをインストールし、`--dcc dumm
 
 - Houdini: `houdini/packages/` と `houdini/packages/pipeline_init.json`。
   起動前に `HOUDINI_PACKAGE_DIR` を `<project>/houdini/packages` に向ける。
-  パッケージは `JOB` と `PIPELINE_INIT_PROJECT` を `$HOUDINI_PACKAGE_PATH/../..` に、
-  `PIPELINE_INIT_NAME` をプロジェクト名に設定する。絶対パスを使わず、移動可能にする。
+  パッケージは `JOB` と `PIPELINE_INIT_PROJECT` を `$HOUDINI_PACKAGE_PATH/../..` に設定する。
+  絶対パスを使わず、移動可能にする。
 - Unreal Engine: `Config/` と `Content/Blueprints/`・`Content/Characters/`・
   `Content/Environments/`・`Content/Materials/`・`Content/Props/`・`Content/Textures/`、
   および `ue-import-validator` 向けの `Config/pipeline-init-unreal.json`。
@@ -239,6 +239,14 @@ CLIと同じPython環境にパッケージをインストールし、`--dcc dumm
 - Blender: `blender/libraries/`・`blender/textures/` と `blender/pipeline-init.json`。
   JSONはツールやアドオンが読む既定値を記述し、パスはプロジェクトルートからの相対パス。
   起動スクリプトは生成せず、Blender内で何も実行しない。
+
+`init` は生成ファイルとフォルダを書き込む際、ルールセットに照らした検査を行わない。
+カスタムルールセットの `[placement]` が `houdini`・`Config`・`Content`・`blender` を対象にすると、
+`check --all` がこれらの出力を報告することがある。その場合はトップレベルの `exclude` に次のglobを追加する。
+
+```toml
+exclude = ["Config/**", "houdini/**", "blender/**", "Content/**"]
+```
 
 生成ファイルは **実際のDCC内では未検証**。作者による確認待ち。
 [アダプター出力の手動確認](docs/dcc-check.md#adapter-output-check)を参照。

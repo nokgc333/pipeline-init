@@ -504,3 +504,11 @@ def test_plan_rejects_non_utf8(kind: str) -> None:
     )
     with pytest.raises(adapter_error(), match="UnicodeEncodeError"):
         registry.plan_outputs(adapter, registry.AdapterContext("sample", "generic", "1.0.0"))
+
+
+@pytest.mark.parametrize("content", ["plain\ud800", '{"name": "bad\udcff"}'])
+def test_plan_rejects_surrogates_in_text_and_json(content: str) -> None:
+    registry = registry_module()
+    adapter = PlannedAdapter(files=(registry.OutputFile("settings.json", content),))
+    with pytest.raises(adapter_error(), match="UnicodeEncodeError"):
+        registry.plan_outputs(adapter, registry.AdapterContext("sample", "generic", "1.0.0"))

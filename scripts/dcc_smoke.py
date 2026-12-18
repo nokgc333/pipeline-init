@@ -95,6 +95,8 @@ def main() -> int:
                 plan = plan_outputs(load_adapter(dcc), context)
                 for file in plan.files:
                     json.loads(file.content)
+                    if (target / file.path).read_text(encoding="utf-8") != file.content:
+                        raise ValueError(f"Adapter output differs from plan: {file.path}")
             checks["adapters"] = True
             tokens = {"asset": "crate", "task": "model", "version": "001", "ext": "blend"}
             name = project.format(**tokens)

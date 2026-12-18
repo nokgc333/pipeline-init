@@ -72,7 +72,6 @@ def documents(project: str) -> dict[str, dict[str, object]]:
             "env": [
                 {"JOB": "$HOUDINI_PACKAGE_PATH/../.."},
                 {"PIPELINE_INIT_PROJECT": "$HOUDINI_PACKAGE_PATH/../.."},
-                {"PIPELINE_INIT_NAME": project},
             ],
         },
         "unreal": {
@@ -129,7 +128,9 @@ def expected_paths() -> tuple[set[str], set[str]]:
 
 
 @pytest.mark.parametrize("name", NAMES)
-@pytest.mark.parametrize("project", ['quoted "name"', r"back\slash", "日本語 café", "x" * 10_000])
+@pytest.mark.parametrize(
+    "project", ['quoted "name"', r"back\slash", "日本語 café", "$HIP", "x" * 10_000]
+)
 def test_builtin_contract_and_json(name: str, project: str) -> None:
     """Validate deterministic plans and safely escaped JSON for arbitrary project text."""
     adapter = load_adapter(name)
@@ -324,6 +325,6 @@ def test_planning_is_environment_independent(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("JOB", str(tmp_path))
     monkeypatch.setenv("HOUDINI_PACKAGE_PATH", str(tmp_path))
-    monkeypatch.setenv("PIPELINE_INIT_NAME", "different")
+    monkeypatch.setenv("PIPELINE_INIT_PROJECT", "different")
     assert plan_outputs(adapter, context) == before
     assert list(tmp_path.iterdir()) == []

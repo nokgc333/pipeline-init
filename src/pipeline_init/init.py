@@ -98,7 +98,12 @@ def _plan_adapters(
             value = relative.as_posix()
             key = _path_key(value)
             if key in folder_paths and folder_paths[key] != value:
-                raise _file_conflict(target / relative, value)
+                raise ConflictError(
+                    str(target / relative),
+                    value,
+                    f"conflicts with '{folder_paths[key]}' "
+                    "(differs only by case or Unicode normalization); nothing was written",
+                )
             folder_paths[key] = value
     config_key = _path_key(CONFIG_FILENAME)
     if config_key in folder_paths:
@@ -182,6 +187,10 @@ def init_project(
     dry_run: bool = False,
 ) -> CommandResult:
     """Validate and plan project configuration, then create it unless dry running."""
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ConfigError("--name", "project.name", "must be encodable as UTF-8") from error
     resolved = resolve_ruleset(ruleset)
     ruleset_file = None
     if is_ruleset_path(ruleset):

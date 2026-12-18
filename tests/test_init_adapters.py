@@ -566,3 +566,81 @@ def test_add_missing_import_system_exit_process(
     assert "SystemExit: 0" in result.stderr
     assert "Traceback" not in result.stderr
     assert snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("name", ["bad\ud800", "bad\udcff"])
+@pytest.mark.parametrize("dccs", [(), ("houdini", "unreal", "blender")])
+def test_init_rejects_non_utf8_name(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    dry_run: bool,
+    name: str,
+    dccs: tuple[str, ...],
+) -> None:
+    def unexpected_plan(*args: object, **kwargs: object) -> None:
+        pytest.fail("adapters must not be planned for an invalid name")
+
+    monkeypatch.setattr("pipeline_init.init._plan_adapters", unexpected_plan)
+    target = tmp_path / "project"
+    before = snapshot(tmp_path)
+    argv = init_args(target, *dccs)
+    argv[argv.index("--name") + 1] = name
+    assert main(["--format", "json", *argv, *(["--dry-run"] if dry_run else [])]) == 3
+    report = json.loads(capsys.readouterr().out)
+    assert report["error"]["source"] == "--name"
+    assert report["error"]["location"] == "project.name"
+    assert "UTF-8" in report["error"]["reason"]
+    assert snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("add_missing", [False, True])
+@pytest.mark.parametrize(
+    ("first", "second", "two_adapters"),
+    [("assets", "ASSETS", False), ("Work", "work", True), ("café", "cafe\u0301", True)],
+)
+def test_planned_folder_collision_names_both_paths(
+    installed_adapter: AdapterDistribution,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    dry_run: bool,
+    add_missing: bool,
+    two_adapters: bool,
+    first: str,
+    second: str,
+) -> None:
+    source = DUMMY_SOURCE.replace('("work", "work/scenes")', repr((second,)))
+    entries = "dummy = dummy_adapter:factory\n"
+    if two_adapters:
+        source += (
+            "\nclass OtherAdapter(DummyAdapter):\n"
+            '    name = "other"\n'
+            "    def default_folders(self):\n"
+            f"        return {(first,)!r}\n"
+            "    def output_files(self, context):\n"
+            "        return ()\n"
+        )
+        entries += "other = dummy_adapter:OtherAdapter\n"
+    installed_adapter.install(source, entries)
+    original = resolve_ruleset("generic")
+    target = tmp_path / "project"
+    dccs = [*(["other"] if two_adapters else []), "dummy"]
+    if add_missing:
+        target.mkdir()
+        (target / "pipeline.toml").write_text(
+            render_config("sample", original, dccs), encoding="utf-8"
+        )
+        argv = ["init", str(target), "--add-missing"]
+    else:
+        argv = init_args(target, *dccs)
+    before = snapshot(tmp_path)
+    assert main(["--format", "json", *argv, *(["--dry-run"] if dry_run else [])]) == 4
+    report = json.loads(capsys.readouterr().out)
+    assert report["error"]["location"] == second
+    assert report["error"]["reason"] == (
+        f"conflicts with '{first}' (differs only by case or Unicode normalization); "
+        "nothing was written"
+    )
+    assert snapshot(tmp_path) == before

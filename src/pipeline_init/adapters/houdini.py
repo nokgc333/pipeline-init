@@ -17,7 +17,6 @@ class HoudiniAdapter:
             "env": [
                 {"JOB": "$HOUDINI_PACKAGE_PATH/../.."},
                 {"PIPELINE_INIT_PROJECT": "$HOUDINI_PACKAGE_PATH/../.."},
-                {"PIPELINE_INIT_NAME": context.project_name},
             ],
         }
         return (OutputFile("houdini/packages/pipeline_init.json", render_json(data)),)

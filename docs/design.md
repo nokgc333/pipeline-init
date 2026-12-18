@@ -224,7 +224,7 @@ Unreal and Blender include `format` and `version = "1.0"`; Houdini uses its nati
 
 - Houdini creates `houdini/packages/pipeline_init.json` under `houdini/packages/`.
   Its `enable` flag is true; `env` sets `JOB` and `PIPELINE_INIT_PROJECT` to
-  `$HOUDINI_PACKAGE_PATH/../..` and `PIPELINE_INIT_NAME` to the project name.
+  `$HOUDINI_PACKAGE_PATH/../..`.
   Point `HOUDINI_PACKAGE_DIR` at the package folder before launching Houdini.
   The design relies on Houdini setting `HOUDINI_PACKAGE_PATH` to the scanned package folder.
   Rule defaults specify `project_variable = "JOB"`.
@@ -241,8 +241,9 @@ Unreal and Blender include `format` and `version = "1.0"`; Houdini uses its nati
 
 Generated files remain unverified in real DCCs; the author's manual checks are pending.
 The smoke report's `adapters` check plans all three via the public registry and parses JSON
-without writing those planned outputs or importing DCC SDKs. Its existing initialization check
-still creates and removes a temporary project.
+in memory and compares each planned file with the file written by its `init_project` call
+in the temporary project. That call writes the files; the temporary project is removed afterwards.
+The script does not import DCC SDKs.
 
 `plan_outputs()` validates relative POSIX paths of at most 200 characters, rejecting controls,
 backslashes, colons, empty/dot/parent segments, and duplicates within each output collection.

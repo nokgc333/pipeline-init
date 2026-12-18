@@ -209,3 +209,42 @@ def test_dcc_smoke_wrong_import_source(tmp_path: Path) -> None:
     assert str(ROOT / "src" / "pipeline_init" / "__init__.py") in report["error"]
     assert report["module_file"] == str(ROOT / "src" / "pipeline_init" / "__init__.py")
     assert all(value is False for value in report["checks"].values())
+
+
+@pytest.mark.parametrize("change", ["different-json", "missing"])
+def test_dcc_smoke_rejects_written_adapter_mismatch(tmp_path: Path, change: str) -> None:
+    checkout = tmp_path / "checkout"
+    package = checkout / "src" / "pipeline_init"
+    shutil.copytree(
+        ROOT / "src" / "pipeline_init",
+        package,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    module = package / "init.py"
+    mutation = (
+        '            path.write_text("{}\\n", encoding="utf-8")\n'
+        if change == "different-json"
+        else "            path.unlink()\n"
+    )
+    module.write_text(
+        module.read_text(encoding="utf-8").replace(
+            "                stream.write(file.content)\n",
+            "                stream.write(file.content)\n" + mutation,
+        ),
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [sys.executable, "-B", str(SCRIPT)],
+        env={**os.environ, "PIPELINE_INIT_SRC": str(checkout)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.stderr == ""
+    report = json.loads(result.stdout)
+    assert report["ok"] is False
+    assert report["checks"]["init_project"] is True
+    assert report["checks"]["adapters"] is False
+    assert report["error"]
+    assert not list(checkout.rglob("__pycache__"))
