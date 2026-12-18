@@ -6,6 +6,8 @@ FR-003 acceptance requires running the loader in each DCC's bundled Python.
 This manual check exercises public APIs without importing any DCC module.
 It creates a temporary game-ue project with Houdini, Unreal, and Blender enabled,
 then checks load, format, parse, DCC settings, placement, exclusions, and both JSON schemas.
+The additional `adapters` check plans all three adapters through the public registry and parses
+their JSON without writing those planned outputs or importing DCC modules.
 The temporary directory is removed even when a check fails.
 Imports disable bytecode writes so the source checkout remains untouched.
 
@@ -141,6 +143,34 @@ See Blender's [command-line arguments][blender-cli].
 4. Copy the JSON payload from Output Log, omitting any Editor log prefix.
 
 See Epic's [Python scripting documentation][unreal-python].
+
+## Adapter output check
+
+**Pending: these steps must still be run by the author in the real DCCs.**
+Standalone JSON validation does not establish DCC behavior. Use a fresh scratch directory
+and the CLI environment containing the implementation under test:
+
+```sh
+pipeline-init init adapter-demo --name adapter-demo --ruleset game-ue --dcc houdini --dcc unreal --dcc blender
+```
+
+1. Houdini: set `HOUDINI_PACKAGE_DIR` to the absolute path of `adapter-demo/houdini/packages`
+   in the shell used to launch a fresh Houdini session. In its Python console run
+   `print(hou.getenv("JOB"))`, `print(hou.getenv("PIPELINE_INIT_PROJECT"))`, and
+   `print(hou.getenv("PIPELINE_INIT_NAME"))`. Confirm the first two resolve to the generated
+   project root and the last is `adapter-demo`. Move the whole project, update
+   `HOUDINI_PACKAGE_DIR`, restart, and repeat to check relocation.
+2. Unreal: inspect `Config/pipeline-init-unreal.json` and the six generated `Content/` folders.
+   With `ue-import-validator` available, configure it to read this JSON and confirm content_root,
+   content_folders, and prefixes match its input. This JSON alone is not an Editor configuration
+   and `pipeline-init check` does not enforce its prefixes.
+3. Blender: inspect `blender/pipeline-init.json`, `blender/libraries/`, and `blender/textures/`.
+   In a tool or add-on that reads these defaults, resolve both paths relative to the project root
+   and confirm relative_paths is true. Confirm there is no generated startup script;
+   merely creating this JSON does not change Blender's preferences or execute anything.
+
+Record the DCC build, Python version, command, date, observed values, and downstream tool
+version where used. Return the observations for review; no real-DCC results are claimed here.
 
 ## Evidence to return
 

@@ -2,7 +2,7 @@
 
 Implemented: IF-001 project configuration, including optional `project.ruleset_file`,
 and IF-002 JSON results and exit codes for `init`, the only current subcommand.
-IF-004 adapter discovery and initialization are implemented; the three DCC implementations arrive next.
+IF-004 discovery, initialization, and the Houdini, Unreal Engine, and Blender adapters are implemented.
 IF-003 and IF-005 are described below.
 The public Python API and bundled rulesets are available; see the [README](../README.md).
 
@@ -47,7 +47,7 @@ Windows coverage comes from CI; physical Windows testing is outside the current 
 ## Architecture
 
 The architecture keeps CLI, core, adapter, and configuration layers in one Python distribution.
-The adapter registry is implemented; built-in DCC implementations arrive next.
+The adapter registry loads the three built-in DCC adapters and installed third-party adapters.
 The CLI uses standard-library `argparse` and coordinates filesystem operations.
 The core accepts paths and rulesets and returns findings; it knows nothing about DCCs
 or version control.
@@ -55,7 +55,8 @@ Adapters provide DCC-specific defaults and generated configuration files.
 The application registry discovers them through the `pipeline_init.adapters` entry-point group
 and a built-in name-to-"module:attribute" table, using imports by string only.
 The shared configuration reader loads and validates the public configuration contract.
-The core and adapters depend on this reader, as do downstream tools.
+The core and downstream tools depend on this reader. Built-in adapters depend only on the registry
+contract, a shared JSON renderer, and the standard library.
 
 Runtime dependencies remain empty because the reader must run inside Python bundled
 with Unreal Engine, Houdini, and Blender without installing external packages.
@@ -73,7 +74,7 @@ flowchart TD
   INIT --> REGISTRY[Adapter registry]
   REGISTRY --> ADAPTERS[DCC adapters]
   CORE --> CONFIG[Configuration reader]
-  ADAPTERS --> CONFIG
+  ADAPTERS --> REGISTRY
   TOOLS[Six downstream tools] --> CONFIG
   CONFIG --> FILE[pipeline.toml]
 ```
@@ -214,8 +215,34 @@ Context contains project/ruleset names and the ruleset version, never absolute p
 Discovery runs only for initialization, leaving parser construction, `check`, and `bump` free of scans.
 `load_adapter()` rejects duplicate registrations and validates the instance contract.
 `BUILTIN_ADAPTERS` maps names to import strings, supporting plain source checkouts without
-installed entry-point metadata, including the DCC smoke script. The table is empty in this PR.
-The next PR supplies Houdini, Unreal, and Blender; third-party packages can add Maya without core changes.
+installed entry-point metadata, including the DCC smoke script. The table contains Blender,
+Houdini, and Unreal factories. Third-party packages can add Maya without core changes.
+
+Built-in factories are pure and deterministic: no I/O, environment reads, or DCC imports.
+All generated JSON uses `json.dumps(data, indent=2, ensure_ascii=True) + "\n"` with fixed key order.
+Unreal and Blender include `format` and `version = "1.0"`; Houdini uses its native package keys.
+
+- Houdini creates `houdini/packages/pipeline_init.json` under `houdini/packages/`.
+  Its `enable` flag is true; `env` sets `JOB` and `PIPELINE_INIT_PROJECT` to
+  `$HOUDINI_PACKAGE_PATH/../..` and `PIPELINE_INIT_NAME` to the project name.
+  Point `HOUDINI_PACKAGE_DIR` at the package folder before launching Houdini.
+  The design relies on Houdini setting `HOUDINI_PACKAGE_PATH` to the scanned package folder.
+  Rule defaults specify `project_variable = "JOB"`.
+- Unreal creates `Config/` and `Content/{Blueprints,Characters,Environments,Materials,Props,Textures}/`.
+  `Config/pipeline-init-unreal.json` has format `pipeline-init-unreal`, version, project,
+  content_root, content_folders, and asset_prefixes, derived from contract folders and defaults.
+  Prefixes are `SM_`, `SK_`, `T_`, `M_`, `MI_`, and `BP_` for static_mesh, skeletal_mesh,
+  texture, material, material_instance, and blueprint. These are data for `ue-import-validator`;
+  `check` does not enforce them and the ruleset format is unchanged.
+- Blender creates `blender/libraries/`, `blender/textures/`, and `blender/pipeline-init.json`.
+  The JSON has format `pipeline-init-blender`, version, project, relative_paths true, and
+  folders mapping libraries/textures to project-relative paths. A tool or add-on reads these
+  defaults; no startup script is generated and nothing executes in Blender.
+
+Generated files remain unverified in real DCCs; the author's manual checks are pending.
+The smoke report's `adapters` check plans all three via the public registry and parses JSON
+without writing those planned outputs or importing DCC SDKs. Its existing initialization check
+still creates and removes a temporary project.
 
 `plan_outputs()` validates relative POSIX paths of at most 200 characters, rejecting controls,
 backslashes, colons, empty/dot/parent segments, and duplicates within each output collection.

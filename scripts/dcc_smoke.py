@@ -22,6 +22,7 @@ def main() -> int:
             "is_excluded",
             "load_schema",
             "load_time",
+            "adapters",
         ),
         False,
     )
@@ -76,6 +77,7 @@ def main() -> int:
             )
 
         from pipeline_init.init import init_project
+        from pipeline_init.registry import AdapterContext, load_adapter, plan_outputs
         from pipeline_init.schemas import load_schema
 
         report["pipeline_init"] = pipeline_init.__version__
@@ -86,6 +88,14 @@ def main() -> int:
             checks["init_project"] = result.exit_code == 0 and target.is_dir()
             project = pipeline_init.load(target)
             checks["load"] = project.root == target.resolve() and project.ruleset.name == "game-ue"
+            context = AdapterContext(
+                project.config.name, project.ruleset.name, project.ruleset.version
+            )
+            for dcc in dccs:
+                plan = plan_outputs(load_adapter(dcc), context)
+                for file in plan.files:
+                    json.loads(file.content)
+            checks["adapters"] = True
             tokens = {"asset": "crate", "task": "model", "version": "001", "ext": "blend"}
             name = project.format(**tokens)
             checks["format"] = name == "crate_model_v001.blend"

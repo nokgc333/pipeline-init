@@ -22,8 +22,8 @@ Implemented:
 - Bundled JSON Schemas for project configuration and rulesets. Runtime validation also checks constraints that schemas cannot express.
 - Safety checks, rollback on write failure, and immutable loaded configuration. No runtime dependencies; Python 3.11 or newer is required.
 
-Next: DCC adapters for Houdini, Unreal Engine, and Blender, and `doctor` / `schema` commands.
-DCC settings and third-party adapter files are supported; the three built-in adapters arrive next.
+Next: `doctor` / `schema` commands.
+Houdini, Unreal Engine, and Blender adapters are built in; third-party adapters are also supported.
 
 ## Quickstart
 
@@ -219,7 +219,26 @@ Adapters are Python code from installed packages. When run inside an untrusted f
 because of Python's `-m` behavior; the `pipeline-init` console script does not.
 
 Adapters only generate folders and files; they never start a DCC.
-Built-in Houdini, Unreal Engine, and Blender adapters arrive in the next PR.
+
+### Built-in adapters
+
+Select an adapter with `--dcc houdini`, `--dcc unreal`, or `--dcc blender`; repeat `--dcc` to combine them.
+These outputs supplement the selected ruleset's folders.
+
+- Houdini: creates `houdini/packages/` and `houdini/packages/pipeline_init.json`.
+  Point `HOUDINI_PACKAGE_DIR` at `<project>/houdini/packages` before starting Houdini.
+  The package sets `JOB` and `PIPELINE_INIT_PROJECT` to `$HOUDINI_PACKAGE_PATH/../..`
+  and `PIPELINE_INIT_NAME` to the project name, keeping the project relocatable.
+- Unreal Engine: creates `Config/` and `Content/Blueprints/`, `Content/Characters/`,
+  `Content/Environments/`, `Content/Materials/`, `Content/Props/`, `Content/Textures/`,
+  plus `Config/pipeline-init-unreal.json` for `ue-import-validator`.
+  The JSON contains content folders and asset prefixes; `check` does not enforce those prefixes.
+- Blender: creates `blender/libraries/`, `blender/textures/`, and `blender/pipeline-init.json`.
+  The JSON describes defaults that a tool or add-on reads, with paths relative to the project root.
+  No startup script is generated and nothing executes in Blender.
+
+Generated files are **not yet verified inside the real DCCs**; the author's checks are pending.
+See [the manual adapter output check](docs/dcc-check.md#adapter-output-check).
 
 `init` refuses existing output paths. `--dry-run` previews the same ordered writes.
 `--add-missing` uses enabled DCCs in `pipeline.toml`, adds missing folders and adapter files,

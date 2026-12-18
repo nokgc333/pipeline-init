@@ -10,7 +10,11 @@ from pipeline_init.config.tokens import unsafe_path_reason
 from pipeline_init.errors import AdapterError
 
 ADAPTER_GROUP = "pipeline_init.adapters"
-BUILTIN_ADAPTERS: Mapping[str, str] = {}
+BUILTIN_ADAPTERS: Mapping[str, str] = {
+    "blender": "pipeline_init.adapters.blender:factory",
+    "houdini": "pipeline_init.adapters.houdini:factory",
+    "unreal": "pipeline_init.adapters.unreal:factory",
+}
 _NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 
 

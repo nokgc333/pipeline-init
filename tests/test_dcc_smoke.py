@@ -30,7 +30,11 @@ CHECKS = {
 def test_dcc_smoke(console: bool, tmp_path: Path) -> None:
     """A checkout produces exactly one successful JSON line with all checks passing."""
     checkout = tmp_path / "checkout"
-    shutil.copytree(ROOT / "src" / "pipeline_init", checkout / "src" / "pipeline_init")
+    shutil.copytree(
+        ROOT / "src" / "pipeline_init",
+        checkout / "src" / "pipeline_init",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
     command = [sys.executable, "-B", str(SCRIPT)]
     if console:
         code = (
@@ -173,7 +177,11 @@ def test_dcc_smoke_already_imported() -> None:
 
 def test_dcc_smoke_wrong_import_source(tmp_path: Path) -> None:
     checkout = tmp_path / "checkout"
-    shutil.copytree(ROOT / "src" / "pipeline_init", checkout / "src" / "pipeline_init")
+    shutil.copytree(
+        ROOT / "src" / "pipeline_init",
+        checkout / "src" / "pipeline_init",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
     code = (
         "import importlib.abc, importlib.util, sys\n"
         "class Finder(importlib.abc.MetaPathFinder):\n"

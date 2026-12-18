@@ -229,8 +229,26 @@ def test_init_nested_target(tmp_path: Path, ruleset_path: Path) -> None:
     )
     assert b"\r" not in config.read_bytes()
     assert result.exit_code == 0
-    assert result.data == {"dry_run": False, "created": [str(target), str(config)]}
-    assert result.text.splitlines() == [f"created {target}", f"created {config}"]
+    created = [
+        str(target),
+        *(
+            str(target / path)
+            for path in (
+                "Config",
+                "Content",
+                "Content/Blueprints",
+                "Content/Characters",
+                "Content/Environments",
+                "Content/Materials",
+                "Content/Props",
+                "Content/Textures",
+                "Config/pipeline-init-unreal.json",
+            )
+        ),
+        str(config),
+    ]
+    assert result.data == {"dry_run": False, "created": created}
+    assert result.text.splitlines() == [f"created {path}" for path in created]
 
 
 def test_init_existing_empty_target(tmp_path: Path, ruleset_path: Path) -> None:

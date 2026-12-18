@@ -21,8 +21,8 @@ v1.0は2026年12月下旬を予定。
 - プロジェクト設定とルールセットのJSON Schemaを同梱。スキーマで表せない制約は実行時にも検証する。
 - 安全性の検査・書き込み失敗時のロールバック・読み込み後に変更できない設定。実行時の外部依存はなく、Python 3.11以上が必要。
 
-今後の予定: Houdini・Unreal Engine・Blender向けのDCCアダプター、`doctor` / `schema` コマンド。
-DCC設定と外部アダプターによるファイル生成に対応済み。同梱の3種類のアダプターは次のPRで追加する。
+今後の予定: `doctor` / `schema` コマンド。
+Houdini・Unreal Engine・Blenderのアダプターを同梱し、外部アダプターにも対応済み。
 
 ## クイックスタート
 
@@ -222,7 +222,26 @@ CLIと同じPython環境にパッケージをインストールし、`--dcc dumm
 `pipeline-init` コンソールスクリプトには、この挙動はない。
 
 アダプターはフォルダとファイルの生成だけを行い、DCCは起動しない。
-同梱のHoudini・Unreal Engine・Blenderアダプターは次のPRで追加する。
+
+### 同梱アダプター
+
+`--dcc houdini`・`--dcc unreal`・`--dcc blender` で選択し、併用するときは `--dcc` を繰り返す。
+選択したルールセットのフォルダに加えて、以下を作成する。
+
+- Houdini: `houdini/packages/` と `houdini/packages/pipeline_init.json`。
+  起動前に `HOUDINI_PACKAGE_DIR` を `<project>/houdini/packages` に向ける。
+  パッケージは `JOB` と `PIPELINE_INIT_PROJECT` を `$HOUDINI_PACKAGE_PATH/../..` に、
+  `PIPELINE_INIT_NAME` をプロジェクト名に設定する。絶対パスを使わず、移動可能にする。
+- Unreal Engine: `Config/` と `Content/Blueprints/`・`Content/Characters/`・
+  `Content/Environments/`・`Content/Materials/`・`Content/Props/`・`Content/Textures/`、
+  および `ue-import-validator` 向けの `Config/pipeline-init-unreal.json`。
+  JSONはコンテンツフォルダとアセット接頭辞を持つ。`check` はこの接頭辞を検査しない。
+- Blender: `blender/libraries/`・`blender/textures/` と `blender/pipeline-init.json`。
+  JSONはツールやアドオンが読む既定値を記述し、パスはプロジェクトルートからの相対パス。
+  起動スクリプトは生成せず、Blender内で何も実行しない。
+
+生成ファイルは **実際のDCC内では未検証**。作者による確認待ち。
+[アダプター出力の手動確認](docs/dcc-check.md#adapter-output-check)を参照。
 
 `init` は既存の出力先を拒否し、`--dry-run` は同じ順序の作成予定を表示する。
 `--add-missing` は `pipeline.toml` 内で有効なDCCを使い、不足するフォルダとアダプターファイルを追加する。
