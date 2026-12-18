@@ -555,7 +555,7 @@ def test_add_missing_import_system_exit_process(
     existing_project(target)
     before = snapshot(tmp_path)
     result = subprocess.run(
-        [sys.executable, "-m", "pipeline_init", "init", str(target), "--add-missing"],
+        [sys.executable, "-B", "-m", "pipeline_init", "init", str(target), "--add-missing"],
         cwd=installed_adapter.root,
         capture_output=True,
         text=True,
