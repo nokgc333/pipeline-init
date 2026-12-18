@@ -242,5 +242,5 @@ def test_shared_printer_ascii_fallback(command: str, monkeypatch: pytest.MonkeyP
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", stream)
         assert run(command, lambda: CommandResult(0, "日本")) == 0
-    assert buffer.getvalue() == b"\\u65e5\\u672c\n"
+    assert buffer.getvalue().replace(b"\r\n", b"\n") == b"\\u65e5\\u672c\n"
     stream.close()
