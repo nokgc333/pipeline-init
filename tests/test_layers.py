@@ -19,6 +19,8 @@ APPLICATION = {
     "baseline",
     "bump",
     "registry",
+    "doctor",
+    "schema_export",
 }
 ENTRY = {"cli", "__main__"}
 FORBIDDEN = {"hou", "bpy", "unreal", "maya", "pymel", "pxr", "git", "pygit2", "P4"}
@@ -135,6 +137,14 @@ def test_source_layers() -> None:
         ("exceptions.py", "from .cli import main", "application imports entry"),
         ("baseline.py", "from .cli import main", "application imports entry"),
         ("bump.py", "from .cli import main", "application imports entry"),
+        ("doctor.py", "from .cli import main", "application imports entry"),
+        ("schema_export.py", "from .cli import main", "application imports entry"),
+        ("config/check.py", "from ..doctor import doctor", "core imports application/entry"),
+        (
+            "schemas/__init__.py",
+            "from ..schema_export import export_schema",
+            "core imports application/entry",
+        ),
         ("registry.py", "from .cli import main", "application imports entry"),
         ("config/check.py", "from ..registry import Adapter", "core imports application/entry"),
         ("init.py", "from .adapters import dummy", "adapters import forbidden outside adapters"),
