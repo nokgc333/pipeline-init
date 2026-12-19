@@ -2,8 +2,9 @@
 
 ## Supported versions
 
-Only the latest released version receives security fixes. Before 1.0.0, a fix may require a new
-`0.Y.Z` release rather than a patch to an older one.
+No version has been released yet. Once releases exist, only the latest released version receives
+security fixes, and before 1.0.0 a fix may require a new `0.Y.Z` release rather than a patch to an
+older one.
 
 ## Reporting a vulnerability
 
@@ -17,19 +18,22 @@ the smallest input that reproduces the problem (a `pipeline.toml`, a ruleset, or
 the effect you observed.
 
 This is a small project maintained by one person, so there is no guaranteed response time. Reports
-are read on a best-effort basis; a confirmed vulnerability is fixed in a new release and credited
-in the release notes unless you ask to stay anonymous.
+are read on a best-effort basis. A confirmed vulnerability is fixed in a new release, and you may be
+credited in the release notes if you wish.
 
 ## Scope
 
 `pipeline-init` has no network access, no credentials, and no personal data. It reads project
-files and writes only below the project root. Reports are in scope when they show that:
+files and writes only below the project root, apart from `schema --output FILE`, which writes the
+file you name and never overwrites an existing path. Reports are in scope when they show that:
 
 - a path built from a template, token, adapter output or command-line argument can leave the
-  project root, or that an existing file can be overwritten;
+  project root, or that an existing file other than the baseline (`check --all --write-baseline`
+  replaces it atomically) can be overwritten;
 - a malicious `pipeline.toml`, ruleset, exceptions file or baseline can run code, read files
-  outside the project, or make a command hang or exhaust memory (for example through a crafted
-  regular expression);
+  outside the project (other than the ruleset file that `--ruleset` or `project.ruleset_file`
+  selects, which is read from wherever it points by design), or make a command hang or exhaust
+  memory (for example through a crafted glob pattern);
 - `check --all` follows a symbolic link out of the project root.
 
 Out of scope:
