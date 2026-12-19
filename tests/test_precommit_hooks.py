@@ -82,7 +82,7 @@ def test_integration_documentation(readme: str) -> None:
         "NFR-001",
         "3.2.0",
         "language_version",
-        "git+https://github.com/nokgc333/pipeline-init@<tag>",
+        "uvx pipeline-init@0.1.0",
         '--p4 "p4 -p %serverport% -u svc_pipeline"',
         "--timeout",
         "examples/github-actions/pipeline-init.yml",

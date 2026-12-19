@@ -14,7 +14,7 @@ from pipeline_init.init import init_project
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / "examples" / "github-actions" / "pipeline-init.yml"
-INSTALL = "uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init"
+INSTALL = "uvx pipeline-init"
 
 
 def _workflow() -> str:
@@ -75,7 +75,6 @@ def test_workflow_commands_and_safe_base_ref() -> None:
     pattern = rf'git diff --name-only -z --diff-filter=d "{base}"\s*\|\s*'
     assert re.search(pattern + re.escape(INSTALL + " check --stdin -z"), command)
     assert INSTALL + " check --all" in _job(text, "full")
-    assert re.search(r"(?im)^\s*#.*PyPI.*", text)
     assert "uvx pipeline-init" in text
     for readme in ("README.md", "README.ja.md"):
         assert INSTALL in (ROOT / readme).read_text(encoding="utf-8")
