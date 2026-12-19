@@ -6,7 +6,7 @@ Beta features are complete except for real-DCC acceptance checks.
 IF-004 discovery, initialization, and the Houdini, Unreal Engine, and Blender adapters are implemented.
 FR-012 version-control examples and IF-005 input are implemented; real Perforce checks are pending.
 IF-003 report output and IF-005 standard-input path lists are implemented.
-FR-013 command messages support English and Japanese; configuration reasons await PR 2.
+FR-013 command messages support English and Japanese; a later release migrates the remaining configuration and ruleset error reasons.
 The public Python API and bundled rulesets are available; see the [README](../README.md).
 
 ## Purpose and scope
@@ -220,25 +220,35 @@ reasons to render in Japanese while `.params` remains a mapping of strings.
 Equality, hashing, f-strings, exception strings, and JSON serialization retain English behavior.
 Plain strings and unknown message keys render unchanged as an English fallback.
 
-`CommandResult.from_lines()` retains each line's message fragments and constructs the compatible
-English `.text`; `render_human()` translates those fragments before joining and escaping them.
-Only the CLI selects a language, once per `run`, and applies it only to human output.
+`CommandResult.from_lines()` retains each line's message fragments and lazily caches the compatible
+English `.text` on first access; `render_human()` translates those fragments before joining and escaping them.
+Only the CLI selects a language and applies it only to human output. Each `run` resolves it
+once and shares it with its usage parser; errors before `run` resolve it separately in
+`_Parser.error`, which caches its selection on that parser.
 JSON results, errors, IF-003 reports, raw schemas, and Python API strings remain English.
 The error frame keeps `error:`, source, and location, translating only a structured reason.
-Doctor check IDs and severity tokens remain English. Narrow streams use `backslashreplace`.
+Doctor check IDs and severity tokens remain English. Each human stdout text, stderr error line,
+or argparse error falls back to English when its Japanese rendering cannot be strictly encoded
+by the destination stream. UTF-8, cp932, and euc-jp retain Japanese; ASCII, Latin-1, and cp1252
+fall back to English. An unspecified encoding uses UTF-8. Unencodable path characters still
+use `backslashreplace`; control characters are escaped.
 
-A nonempty `PIPELINE_INIT_LANG` wins: `en`/`ja` and their case-insensitive locale forms
-(`ja_JP`, `ja-JP`, `ja_JP.UTF-8`, `en_US.UTF-8`) are accepted; other values force English.
-Otherwise the first nonempty `LC_ALL`, `LC_MESSAGES`, or `LANG` decides (`ja*` means Japanese).
-If none exists on Windows, `GetUserDefaultLocaleName` supplies the user locale through ctypes;
-any failure defaults to English. Other systems default to English without environment settings.
-Argparse help, usage, and its own diagnostics remain English; application-written usage reasons
-are translated.
+A nonempty `PIPELINE_INIT_LANG` wins. Otherwise the first nonempty `LC_ALL`, `LC_MESSAGES`,
+or `LANG` decides. All four use one helper: lowercase, remove `.encoding` and `@modifier`,
+then take the language before `_` or `-`. Exactly `ja` or `japanese` selects Japanese;
+all other values, including `jav_ID`, `jam_JM`, `jaa`, and `C`, select English.
+`LANGUAGE` is not read. If none exists on Windows, `GetUserDefaultUILanguage` supplies the
+Windows display language through ctypes: `(langid & 0x3FF) == 0x11` selects Japanese.
+The regional format is not queried; any failure defaults to English.
+Other systems default to English without environment settings.
+Argparse help, usage, and its own diagnostics remain English. Argparse error text is unchanged
+except that control characters are now escaped; application-written usage reasons are translated.
 
-Delivery uses two PRs: PR 1 adds the mechanism and command-owned text in check, doctor, init,
+The current release adds the mechanism and command-owned text in check, doctor, init,
 bump, schema, and CLI diagnostics, including baseline and exception findings.
-PR 2 migrates configuration, ruleset, token, naming, template, exception, and baseline parser
-reasons. Those reasons remain plain English strings during PR 1.
+A later release migrates the remaining configuration and ruleset error reasons, including
+token, naming, template, exception, and baseline parser reasons. These currently remain
+plain English strings.
 Gettext was rejected because it requires a compile step and package data.
 A regex phrase table was rejected because matching dynamic English sentences is fragile.
 Catalog integrity, AST key usage, locale selection with fake Windows APIs, arbitrary parameter

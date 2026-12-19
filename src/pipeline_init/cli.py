@@ -34,6 +34,7 @@ from pipeline_init.output import (
     CommandResult,
     OutputFormat,
     error_details,
+    render_for_stream,
     render_json,
     safe_text,
 )
@@ -49,7 +50,10 @@ class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
         if self.language is None:
             self.language = resolve_language(os.environ)
-        super().error(safe_text(render(message, self.language)))
+        text = render_for_stream(
+            lambda language: render(message, language), self.language, sys.stderr
+        )
+        super().error(safe_text(text, sys.stderr))
 
 
 class ExitCode(IntEnum):
@@ -257,8 +261,7 @@ def _print_output(text: str) -> None:
 
 
 def _print_error(text: str) -> None:
-    encoding = getattr(sys.stderr, "encoding", None) or "utf-8"
-    print(text.encode(encoding, "backslashreplace").decode(encoding), file=sys.stderr)
+    print(safe_text(text, sys.stderr), file=sys.stderr)
 
 
 def _print_json(
@@ -292,15 +295,25 @@ def run(
         if name == "schema" and result.data is None:
             _print_output(result.text.removesuffix("\n"))
         else:
-            if output_format == "human" and result.text:
-                _print_output(result.render_human(language))
+            if output_format == "human":
+                text = render_for_stream(result.render_human, language, sys.stdout)
+                if text:
+                    _print_output(text)
             _print_json(name, output_format, result.exit_code, result.data, None)
         return result.exit_code
     except PipelineInitError as error:
         code = ExitCode.CONFLICT if isinstance(error, ConflictError) else ExitCode.INVALID_CONFIG
         if isinstance(error, BumpInputError):
             code = ExitCode.USAGE
-        _print_error(f"error: {error.source}: {error.location}: {render(error.reason, language)}")
+        prefix = f"error: {error.source}: {error.location}: "
+        reason = error.reason
+        _print_error(
+            render_for_stream(
+                lambda selected: prefix + render(reason, selected),
+                language,
+                sys.stderr,
+            )
+        )
         _print_json(name, output_format, code, None, error_details(error))
         return code
     except Exception:
@@ -308,7 +321,13 @@ def run(
         if debug:
             traceback.print_exc(file=sys.stderr)
         else:
-            _print_error("error: " + render(msg("cli.internal"), language))
+            _print_error(
+                render_for_stream(
+                    lambda selected: "error: " + render(msg("cli.internal"), selected),
+                    language,
+                    sys.stderr,
+                )
+            )
         _print_json(name, output_format, ExitCode.INTERNAL, None, INTERNAL_ERROR_DETAILS)
         return ExitCode.INTERNAL
 

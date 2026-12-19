@@ -7,7 +7,6 @@ from importlib import import_module
 from pathlib import Path
 from string import Formatter
 from types import ModuleType, SimpleNamespace
-from typing import cast
 
 import pytest
 
@@ -28,7 +27,10 @@ def test_catalog_integrity() -> None:
         assert set(templates) == {"en", "ja"}, key
         assert _fields(templates["en"]) == _fields(templates["ja"]), key
         assert all(field.isidentifier() for field in _fields(templates["en"])), key
-        assert any(ord(char) > 127 for char in templates["ja"]), key
+        assert templates["ja"]
+        if key != "check.join":
+            assert any(ord(char) > 127 for char in templates["ja"]), key
+        assert "ディレクトリ" not in templates["ja"], key
 
 
 def test_messages_are_english_strings() -> None:
@@ -119,59 +121,46 @@ def test_non_windows_does_not_query_windows(platform: str, monkeypatch: pytest.M
 
 
 @pytest.mark.parametrize(
-    ("mode", "locale_name", "expected"),
+    ("mode", "langid", "expected"),
     [
-        ("success", "ja-JP", "ja"),
-        ("success", "en-US", "en"),
-        ("success", "fr-FR", "en"),
-        ("zero", "ja-JP", "en"),
-        ("raise", "ja-JP", "en"),
-        ("missing_api", "ja-JP", "en"),
-        ("missing_kernel", "ja-JP", "en"),
-        ("buffer_failure", "ja-JP", "en"),
-        ("missing_windll", "ja-JP", "en"),
-        ("missing_ctypes", "ja-JP", "en"),
+        ("success", 0x0411, "ja"),
+        ("success", 0x0811, "ja"),
+        ("success", 0x0409, "en"),
+        ("success", 0x0410, "en"),
+        ("zero", 0x0411, "en"),
+        ("raise", 0x0411, "en"),
+        ("missing_api", 0x0411, "en"),
+        ("missing_kernel", 0x0411, "en"),
+        ("missing_windll", 0x0411, "en"),
+        ("missing_ctypes", 0x0411, "en"),
     ],
 )
 def test_windows_locale(
-    mode: str, locale_name: str, expected: str, monkeypatch: pytest.MonkeyPatch
+    mode: str, langid: int, expected: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Use an injected Windows API on every host and survive each failure path."""
-    import ctypes
-
+    """Select the display language independently of regional formatting on every host."""
     messages = _messages()
 
-    def get_locale(buffer: object, size: int) -> int:
+    def get_language() -> int:
         if mode == "raise":
-            raise OSError("locale unavailable")
-        assert size > len(locale_name)
-        cast(ctypes.Array[ctypes.c_wchar], buffer).value = locale_name
-        return 0 if mode == "zero" else len(locale_name) + 1
+            raise OSError("language unavailable")
+        return 0 if mode == "zero" else langid
 
-    kernel = SimpleNamespace(GetUserDefaultLocaleName=get_locale)
-    fake = SimpleNamespace(
-        create_unicode_buffer=ctypes.create_unicode_buffer,
-        windll=SimpleNamespace(kernel32=kernel),
+    def forbidden(*args: object) -> None:
+        pytest.fail("regional locale API must not be queried")
+
+    kernel = SimpleNamespace(
+        GetUserDefaultUILanguage=get_language, GetUserDefaultLocaleName=forbidden
     )
-
-    def broken_buffer(size: int) -> None:
-        raise OSError("buffer unavailable")
-
-    if mode == "buffer_failure":
-        fake.create_unicode_buffer = broken_buffer
+    fake = SimpleNamespace(windll=SimpleNamespace(kernel32=kernel))
     if mode == "missing_kernel":
         del fake.windll.kernel32
     if mode == "missing_api":
-        del kernel.GetUserDefaultLocaleName
+        del kernel.GetUserDefaultUILanguage
     if mode == "missing_windll":
         del fake.windll
-    injected = None if mode == "missing_ctypes" else fake
-    monkeypatch.setitem(sys.modules, "ctypes", injected)
-    if hasattr(messages, "ctypes"):
-        monkeypatch.setattr(messages, "ctypes", injected)
+    monkeypatch.setitem(sys.modules, "ctypes", None if mode == "missing_ctypes" else fake)
     assert messages.resolve_language({}, platform="win32") == expected
-    locale = messages._windows_locale()
-    assert locale == (locale_name if mode == "success" else None)
 
 
 @pytest.mark.parametrize(
@@ -233,6 +222,52 @@ def test_messages_imports_no_package_modules() -> None:
 def test_empty_windows_environment_uses_user_locale(monkeypatch: pytest.MonkeyPatch) -> None:
     """Treat empty locale variables as absent before consulting the user locale."""
     messages = _messages()
-    monkeypatch.setattr(messages, "_windows_locale", lambda: "ja-JP")
+    monkeypatch.setattr(messages, "_windows_locale", lambda: 0x0411)
     environ = dict.fromkeys(("PIPELINE_INIT_LANG", "LC_ALL", "LC_MESSAGES", "LANG"), "")
     assert messages.resolve_language(environ, platform="win32") == "ja"
+
+
+@pytest.mark.parametrize("variable", ["PIPELINE_INIT_LANG", "LC_ALL", "LC_MESSAGES", "LANG"])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (value, "ja")
+        for value in (
+            "ja",
+            "ja_JP",
+            "ja_JP.UTF-8",
+            "ja_JP.eucJP",
+            "ja-JP",
+            "ja@x",
+            "japanese",
+            "JAPANESE.UTF-8@x",
+            "JA-jp@x",
+        )
+    ]
+    + [(value, "en") for value in ("jav_ID", "jam_JM", "jaa", "en_US", "C")],
+)
+def test_all_locale_variables_share_language_parsing(
+    variable: str, value: str, expected: str
+) -> None:
+    assert _messages().resolve_language({variable: value}, platform="linux") == expected
+
+
+def test_language_variable_is_ignored() -> None:
+    assert _messages().resolve_language({"LANGUAGE": "ja"}, platform="linux") == "en"
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("check.join", "left; right"),
+        ("cli.add_missing", "--add-missing では --name と --dcc を併用不可"),
+        ("bump.exists", "同名のパスが既に存在"),
+        ("init.exists", "同名のパスが既に存在。書き込みなし"),
+        ("init.not_directory", "フォルダではない"),
+        ("doctor.not_directory", "既存のパスがフォルダ以外"),
+    ],
+)
+def test_japanese_wording(key: str, expected: str) -> None:
+    messages = _messages()
+    assert messages.render(messages.msg(key, left="left", right="right"), "ja") == expected
+    assert messages.CATALOG["init.exists"]["ja"] != messages.CATALOG["init.file_conflict"]["ja"]

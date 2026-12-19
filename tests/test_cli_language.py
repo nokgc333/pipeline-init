@@ -326,7 +326,7 @@ def test_cli_locale_precedence(
     ],
 )
 def test_ascii_stdout_japanese(tmp_path: Path, case: str) -> None:
-    """Escape Japanese on an ASCII process stream and retain success and failure exits."""
+    """Use readable English on an ASCII stream and retain success and failure exits."""
     root = tmp_path / "project"
     arguments, code, _ = _prepare(root, case)
     result = subprocess.run(
@@ -339,7 +339,8 @@ def test_ascii_stdout_japanese(tmp_path: Path, case: str) -> None:
     assert result.returncode == code
     assert result.stderr == b""
     output = result.stdout.decode("ascii")
-    assert "\\u" in output
+    assert "\\u" not in output
+    assert not _japanese(output)
     assert "Traceback" not in output
 
 
@@ -484,7 +485,7 @@ def test_ascii_stderr_localized_error(monkeypatch: pytest.MonkeyPatch) -> None:
         patch.setattr(sys, "stderr", stream)
         assert run("check", broken) == 3
         stream.flush()
-    assert b"\\u" in buffer.getvalue()
+    assert buffer.getvalue() == b"error: source: location: No problems found\n"
     stream.close()
 
 
@@ -573,3 +574,88 @@ def test_cli_owned_usage_reasons_are_japanese(
     captured = capsys.readouterr()
     assert "usage:" in captured.err
     assert _japanese(captured.err.splitlines()[-1])
+
+
+@pytest.mark.parametrize(
+    "encoding", ["utf-8", "cp932", "euc-jp", "ascii", "latin-1", "cp1252", None]
+)
+@pytest.mark.parametrize("destination", ["stdout", "error", "internal", "parser"])
+def test_human_language_matches_destination_encoding(
+    encoding: str | None, destination: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline_init.cli import _Parser
+    from pipeline_init.messages import msg, render
+
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding=encoding) if encoding else io.StringIO()
+    other = io.TextIOWrapper(io.BytesIO(), encoding="utf-8" if encoding == "ascii" else "ascii")
+    reason = msg("doctor.no_problems")
+    english = encoding in {"ascii", "latin-1", "cp1252"}
+    expected = render(reason, "en" if english else "ja")
+
+    def command() -> CommandResult:
+        if destination == "error":
+            raise PipelineInitError("source\nfile", "location", reason)
+        if destination == "internal":
+            raise RuntimeError("private")
+        return CommandResult.from_lines(0, [[reason]], escape=True)
+
+    with monkeypatch.context() as patch:
+        patch.setenv("PIPELINE_INIT_LANG", "ja")
+        patch.setattr(sys, "stdout", stream if destination == "stdout" else other)
+        patch.setattr(sys, "stderr", other if destination == "stdout" else stream)
+        if destination == "parser":
+            parser = _Parser(prog="pipeline-init")
+            with pytest.raises(SystemExit) as raised:
+                parser.error(reason)
+            assert raised.value.code == 2
+        else:
+            assert run("doctor", command) == {"error": 3, "internal": 5}.get(destination, 0)
+        stream.flush()
+    output = (
+        stream.getvalue()
+        if isinstance(stream, io.StringIO)
+        else buffer.getvalue().decode(encoding or "utf-8")
+    )
+    if destination == "internal":
+        expected = render(msg("cli.internal"), "en" if english else "ja")
+    assert expected in output
+    assert "\\u" not in output
+    if destination == "error":
+        assert "source\\nfile" in output
+    stream.close()
+    other.close()
+
+
+def test_safe_text_uses_target_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pipeline_init.output import safe_text
+
+    stdout = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    stderr = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", stdout)
+        assert safe_text("日本\n") == "日本\\n"
+        assert safe_text("日本\n", stderr) == "\\u65e5\\u672c\\n"
+    stdout.close()
+    stderr.close()
+
+
+def test_json_does_not_render_human_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pipeline_init.messages import msg
+
+    calls: list[str] = []
+    original = CommandResult.render_human
+
+    def tracked(self: CommandResult, language: Literal["en", "ja"]) -> str:
+        calls.append(language)
+        return original(self, language)
+
+    monkeypatch.setattr(CommandResult, "render_human", tracked)
+    result = CommandResult.from_lines(0, [[msg("doctor.no_problems")]], {"ok": True})
+    assert calls == []
+    assert run("doctor", lambda: result, output_format="json") == 0
+    assert calls == []
+    assert result.text == "No problems found"
+    assert calls == ["en"]
+    assert result.text == "No problems found"
+    assert calls == ["en"]

@@ -6,10 +6,9 @@ from types import MappingProxyType
 from typing import Literal
 
 Language = Literal["en", "ja"]
-_WINDOWS_LOCALE_NAME_MAX_LENGTH = 85
 
 CATALOG: dict[str, dict[str, str]] = {
-    "check.join": {"en": "{left}; {right}", "ja": "{left}、{right}"},
+    "check.join": {"en": "{left}; {right}", "ja": "{left}; {right}"},
     "check.backslash": {"en": "Name contains a backslash", "ja": "名前にバックスラッシュを含む"},
     "check.more": {"en": "{shown} and {count} more", "ja": "{shown}、ほか {count} 件"},
     "check.case": {
@@ -68,7 +67,7 @@ CATALOG: dict[str, dict[str, str]] = {
     },
     "doctor.not_directory": {
         "en": "exists but is not a directory",
-        "ja": "既存のパスがディレクトリ以外",
+        "ja": "既存のパスがフォルダ以外",
     },
     "doctor.incomplete": {
         "en": "Exception for {path} needs a non-empty reason and approver",
@@ -110,7 +109,7 @@ CATALOG: dict[str, dict[str, str]] = {
     },
     "init.folder_conflict": {
         "en": "exists and is not a directory; nothing was written",
-        "ja": "既存のパスがディレクトリ以外。書き込みなし",
+        "ja": "既存のパスがフォルダ以外。書き込みなし",
     },
     "init.escape": {
         "en": "resolves outside the project; nothing was written",
@@ -132,10 +131,10 @@ CATALOG: dict[str, dict[str, str]] = {
         "ja": "設定が見つからない。--add-missing を付けずに init を実行",
     },
     "init.utf8": {"en": "must be encodable as UTF-8", "ja": "UTF-8 で表現可能な文字列が必要"},
-    "init.not_directory": {"en": "not a directory", "ja": "ディレクトリではない"},
+    "init.not_directory": {"en": "not a directory", "ja": "フォルダではない"},
     "init.exists": {
         "en": "already exists; nothing was written",
-        "ja": "既存のパスと競合。書き込みなし",
+        "ja": "同名のパスが既に存在。書き込みなし",
     },
     "init.created": {"en": "created {path}", "ja": "作成: {path}"},
     "init.would_create": {"en": "would create {path}", "ja": "作成予定: {path}"},
@@ -153,7 +152,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "ja": "コピー元には既存の通常ファイルが必要。シンボリックリンクは使用不可",
     },
     "bump.overflow": {"en": "version overflow", "ja": "版番号が上限を超過"},
-    "bump.exists": {"en": "already exists", "ja": "既存のパスと競合"},
+    "bump.exists": {"en": "already exists", "ja": "同名のパスが既に存在"},
     "bump.no_template": {
         "en": "file template is not defined",
         "ja": "ファイル名テンプレートが未定義",
@@ -181,7 +180,7 @@ CATALOG: dict[str, dict[str, str]] = {
     "cli.nul_stdin": {"en": "-z is only valid with --stdin", "ja": "-z は --stdin と併用が必要"},
     "cli.add_missing": {
         "en": "--name and --dcc cannot be used with --add-missing",
-        "ja": "--add-missing と --name、--dcc は併用不可",
+        "ja": "--add-missing では --name と --dcc を併用不可",
     },
     "cli.required": {
         "en": "the following arguments are required: {options}",
@@ -197,7 +196,7 @@ CATALOG: dict[str, dict[str, str]] = {
     },
     "cli.path_directory": {
         "en": "{path}: pass files, not directories",
-        "ja": "{path}: ディレクトリではなくファイルを指定",
+        "ja": "{path}: フォルダではなくファイルを指定",
     },
     "cli.path_outside": {
         "en": "{path}: path is outside the project root",
@@ -248,28 +247,27 @@ def render(text: str, language: Language) -> str:
     return CATALOG[text.key]["ja"].format(**params)
 
 
-def _windows_locale() -> str | None:
+def _windows_locale() -> int:
     try:
         import ctypes
 
-        buffer = ctypes.create_unicode_buffer(_WINDOWS_LOCALE_NAME_MAX_LENGTH)
-        if ctypes.__dict__["windll"].kernel32.GetUserDefaultLocaleName(buffer, len(buffer)):
-            return buffer.value
+        return int(ctypes.__dict__["windll"].kernel32.GetUserDefaultUILanguage())
     except Exception:
-        return None
-    return None
+        return 0
+
+
+def _locale_language(value: str) -> Language:
+    code = value.lower().split(".", 1)[0].split("@", 1)[0]
+    code = code.replace("-", "_").split("_", 1)[0]
+    return "ja" if code in {"ja", "japanese"} else "en"
 
 
 def resolve_language(environ: Mapping[str, str], platform: str = sys.platform) -> Language:
-    """Select an explicit language, POSIX locale, Windows user locale, or English."""
-    override = environ.get("PIPELINE_INIT_LANG", "")
-    if override:
-        code = override.lower().replace("-", "_").split(".", 1)[0].split("_", 1)[0]
-        return "ja" if code == "ja" else "en"
-    for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
+    """Select an explicit language, POSIX locale, Windows UI language, or English."""
+    for name in ("PIPELINE_INIT_LANG", "LC_ALL", "LC_MESSAGES", "LANG"):
         value = environ.get(name, "")
         if value:
-            return "ja" if value.lower().startswith("ja") else "en"
+            return _locale_language(value)
     if platform == "win32":
-        return "ja" if (_windows_locale() or "").lower().startswith("ja") else "en"
+        return "ja" if (_windows_locale() & 0x3FF) == 0x11 else "en"
     return "en"

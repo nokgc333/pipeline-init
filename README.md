@@ -10,8 +10,7 @@ Project scaffolding, naming-convention checks and safe version bumps for game pi
 Beta features are complete except for verification inside real DCCs. Project initialization,
 file checks, version bumps, diagnosis, schema export, and the shared configuration reader work today.
 Version-control integration examples are available; real Perforce checks are pending.
-English and Japanese command messages are available; configuration error reasons remain English
-until the second translation PR.
+English and Japanese command messages are available; a later release migrates the remaining configuration and ruleset error reasons.
 v1.0 is targeted for late December 2026.
 
 Implemented:
@@ -64,18 +63,27 @@ enabled = true
 
 Human command output supports English and Japanese. Examples outside this section show English.
 
-- `PIPELINE_INIT_LANG` selects `en` or `ja`, case-insensitively. Locale forms such as
-  `ja_JP`, `ja-JP`, `ja_JP.UTF-8`, and `en_US.UTF-8` are also accepted.
-- A nonempty value takes precedence over OS settings. Unsupported values select English.
-- When it is unset or empty, the first nonempty `LC_ALL`, `LC_MESSAGES`, or `LANG` decides:
-  Japanese locales (`ja*`) select Japanese; `C`, `POSIX`, and other locales select English.
-- On Windows, when none of these variables is set, the Windows user locale decides.
+- A nonempty `PIPELINE_INIT_LANG` takes precedence over OS settings. Otherwise the first
+  nonempty `LC_ALL`, `LC_MESSAGES`, or `LANG` decides. `LANGUAGE` is not read.
+- All four variables use the same rule: lowercase the value, remove `.encoding` and
+  `@modifier`, then take the language before `_` or `-`. Only `ja` or `japanese` selects
+  Japanese; every other language selects English. Thus `ja`, `ja_JP`, `ja_JP.UTF-8`,
+  `ja_JP.eucJP`, `ja-JP`, `ja@x`, and `japanese` select Japanese; `jav_ID`, `jam_JM`,
+  `jaa`, `en_US`, `C`, and `POSIX` select English.
+- On Windows, when all four variables are unset or empty, the Windows display language
+  decides via `GetUserDefaultUILanguage`, independently of the regional format.
   If language detection fails, the default is English.
+- For each human output (stdout text, stderr error line, or argparse error), Japanese is
+  used only if that entire rendering can be strictly encoded by the destination stream.
+  Otherwise that output is rendered in English. UTF-8, cp932, and euc-jp retain Japanese;
+  ASCII, Latin-1, and cp1252 fall back to English. An unspecified encoding uses UTF-8.
+  Unencodable path characters are still escaped.
 - JSON output, reports (IF-002/IF-003), raw schemas, Python API values, and exception strings
   stay English. Paths, rule IDs, options, and command names are unchanged.
-- Argparse help, usage, and its own argument diagnostics stay English. Application-written
-  argument reasons are translated. Configuration/ruleset/template reasons fall back to English
-  until PR 2; the surrounding command messages are translated now.
+- Argparse help, usage, and its own argument diagnostics stay English. Argparse error text
+  is unchanged except that control characters are now escaped. Application-written
+  argument reasons are translated. A later release migrates the remaining configuration
+  and ruleset error reasons; these currently fall back to English.
 
 After the quickstart, inside `sample-game`, this command exits `0`:
 
