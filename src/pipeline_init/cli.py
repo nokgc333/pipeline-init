@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from datetime import date
 from enum import IntEnum
 from pathlib import Path
-from typing import get_args
+from typing import NoReturn, get_args
 
 from pipeline_init import __version__
 from pipeline_init.api import load
@@ -28,6 +28,7 @@ from pipeline_init.doctor import doctor
 from pipeline_init.errors import BumpInputError, ConflictError, PipelineInitError
 from pipeline_init.exceptions import apply_exceptions
 from pipeline_init.init import add_missing_folders, init_project
+from pipeline_init.messages import Language, msg, render, resolve_language
 from pipeline_init.output import (
     INTERNAL_ERROR_DETAILS,
     CommandResult,
@@ -42,6 +43,15 @@ from pipeline_init.scan import scan_project
 from pipeline_init.schema_export import export_schema
 
 
+class _Parser(argparse.ArgumentParser):
+    language: Language | None = None
+
+    def error(self, message: str) -> NoReturn:
+        if self.language is None:
+            self.language = resolve_language(os.environ)
+        super().error(safe_text(render(message, self.language)))
+
+
 class ExitCode(IntEnum):
     """Define command-line exit codes."""
 
@@ -53,9 +63,9 @@ class ExitCode(IntEnum):
     INTERNAL = 5
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser() -> _Parser:
     """Build the command-line argument parser."""
-    parser = argparse.ArgumentParser(prog="pipeline-init", description="Manage project pipelines.")
+    parser = _Parser(prog="pipeline-init", description="Manage project pipelines.")
     parser.add_argument("--version", action="version", version=f"pipeline-init {__version__}")
     parser.add_argument(
         "--format",
@@ -141,7 +151,7 @@ def _check_command(
     odd = {path for path in relative_paths if "\\" in path}
     findings = check_paths(project.ruleset, [path for path in relative_paths if path not in odd])
     findings.extend(
-        Finding("PI-C001", "error", path, "Name contains a backslash")
+        Finding("PI-C001", "error", path, msg("check.backslash"))
         for path in odd
         if not any(part.startswith(".") for part in path.split("/"))
         and not project.ruleset.is_excluded_tree(path)
@@ -160,27 +170,29 @@ def _check_command(
         ]
         count = write_baseline(project.root, entries)
         return CommandResult(
-            0, f"Wrote baseline with {count} entries", build_report(project.config.name, findings)
+            0,
+            msg("check.written_baseline", count=count),
+            build_report(project.config.name, findings),
         )
     if not no_baseline and not record_baseline:
         findings = apply_baseline(findings, load_baseline(project.root), all_files=all_files)
-    lines = []
+    lines: list[tuple[str, ...]] = []
     for item in findings:
-        suffix = " [baselined]" if item.baselined else ""
-        lines.append(safe_text(f"{item.path}: {item.rule_id} {item.message}{suffix}"))
+        suffix = msg("check.baselined") if item.baselined else ""
+        lines.append((f"{item.path}: {item.rule_id} ", item.message, suffix))
         if item.suggestion is not None and not item.baselined:
-            lines.append(safe_text(f"  suggestion: {item.suggestion}"))
+            lines.append((msg("check.suggestion", path=item.suggestion),))
     errors = sum(item.severity == "error" and not item.baselined for item in findings)
     warnings = sum(item.severity == "warning" for item in findings)
     baselined = sum(item.baselined for item in findings)
-    summary = f"{errors} errors"
+    summary: list[str] = [msg("check.summary", errors=errors)]
     if warnings:
-        summary += f", {warnings} warnings"
+        summary.append(msg("check.warnings", warnings=warnings))
     if baselined:
-        summary += f", {baselined} baselined"
-    lines.append(summary if findings else "No problems found")
-    return CommandResult(
-        int(errors > 0), "\n".join(lines), build_report(project.config.name, findings)
+        summary.append(msg("check.baseline_count", count=baselined))
+    lines.append(tuple(summary) if findings else (msg("check.no_problems"),))
+    return CommandResult.from_lines(
+        int(errors > 0), lines, build_report(project.config.name, findings), escape=True
     )
 
 
@@ -195,13 +207,13 @@ def _relative_paths(
     for argument in paths:
         path = Path(os.path.abspath(argument))
         if "\0" in argument:
-            parser.error(safe_text(f"{argument}: NUL bytes are not allowed in paths"))
+            parser.error(msg("cli.path_nul", path=argument))
         # os.path.isdir answers False for unusable names, where Path.is_dir may raise.
         # A link is checked by its name; git lists links and submodules in file lists.
         if os.path.isdir(path) and not os.path.islink(path):
             if skip_directories:
                 continue
-            parser.error(safe_text(f"{argument}: pass files, not directories"))
+            parser.error(msg("cli.path_directory", path=argument))
         try:
             relative = path.relative_to(root)
         except ValueError:
@@ -219,10 +231,10 @@ def _relative_paths(
                 try:
                     relative = resolved.relative_to(os.path.realpath(root))
                 except ValueError:
-                    parser.error(safe_text(f"{argument}: path is outside the project root"))
+                    parser.error(msg("cli.path_outside", path=argument))
         converted = relative.as_posix()
         if "\\" in converted:
-            parser.error(safe_text(f"{argument}: backslashes are not supported in file paths"))
+            parser.error(msg("cli.path_backslash", path=argument))
         relative_paths.append(converted)
     return relative_paths
 
@@ -244,6 +256,11 @@ def _print_output(text: str) -> None:
             os.dup2(stream.fileno(), sys.stdout.fileno())
 
 
+def _print_error(text: str) -> None:
+    encoding = getattr(sys.stderr, "encoding", None) or "utf-8"
+    print(text.encode(encoding, "backslashreplace").decode(encoding), file=sys.stderr)
+
+
 def _print_json(
     name: str,
     output_format: OutputFormat,
@@ -262,22 +279,28 @@ def run(
     *,
     debug: bool = False,
     output_format: OutputFormat = "human",
+    usage_parser: _Parser | None = None,
 ) -> int:
     """Run a command and translate errors into exit codes."""
+    language = resolve_language(os.environ)
+    if output_format == "json":
+        language = "en"
+    if usage_parser is not None:
+        usage_parser.language = language
     try:
         result = command()
         if name == "schema" and result.data is None:
             _print_output(result.text.removesuffix("\n"))
         else:
             if output_format == "human" and result.text:
-                _print_output(result.text)
+                _print_output(result.render_human(language))
             _print_json(name, output_format, result.exit_code, result.data, None)
         return result.exit_code
     except PipelineInitError as error:
         code = ExitCode.CONFLICT if isinstance(error, ConflictError) else ExitCode.INVALID_CONFIG
         if isinstance(error, BumpInputError):
             code = ExitCode.USAGE
-        print(f"error: {error}", file=sys.stderr)
+        _print_error(f"error: {error.source}: {error.location}: {render(error.reason, language)}")
         _print_json(name, output_format, code, None, error_details(error))
         return code
     except Exception:
@@ -285,10 +308,7 @@ def run(
         if debug:
             traceback.print_exc(file=sys.stderr)
         else:
-            print(
-                "error: unexpected internal error (run again with --debug for details)",
-                file=sys.stderr,
-            )
+            _print_error("error: " + render(msg("cli.internal"), language))
         _print_json(name, output_format, ExitCode.INTERNAL, None, INTERNAL_ERROR_DETAILS)
         return ExitCode.INTERNAL
 
@@ -297,6 +317,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Parse arguments and dispatch the selected command."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.output_format == "json":
+        parser.language = "en"
+        if hasattr(args, "command_parser"):
+            args.command_parser.language = "en"
     if args.command is None:
         parser.print_usage(sys.stderr)
         return ExitCode.USAGE
@@ -316,7 +340,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if args.command == "bump":
         if len(args.path) != 1:
-            args.command_parser.error("exactly one PATH is required")
+            args.command_parser.error(msg("cli.one_path"))
         return run(
             "bump",
             lambda: bump(load(".", ruleset=args.ruleset), args.path[0], apply=args.apply),
@@ -325,11 +349,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if args.command == "check":
         if sum((bool(args.paths), args.stdin, args.all)) != 1:
-            parser.error("exactly one input source is required: PATH..., --stdin, or --all")
+            parser.error(msg("cli.one_input"))
         if args.write_baseline and not args.all:
-            parser.error("--write-baseline requires --all")
+            parser.error(msg("cli.baseline_all"))
         if args.z and not args.stdin:
-            parser.error("-z is only valid with --stdin")
+            parser.error(msg("cli.nul_stdin"))
         return run(
             "check",
             lambda: _check_command(
@@ -344,21 +368,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             ),
             debug=args.debug,
             output_format=args.output_format,
+            usage_parser=parser,
         )
     if args.add_missing:
         if args.name is not None or args.dcc is not None:
-            parser.error("--name and --dcc cannot be used with --add-missing")
+            parser.error(msg("cli.add_missing"))
     else:
         missing = [f"--{key}" for key in ("name", "ruleset") if getattr(args, key) is None]
         if missing:
-            parser.error(f"the following arguments are required: {', '.join(missing)}")
+            parser.error(msg("cli.required", options=", ".join(missing)))
     if args.dcc:
         accepted = tuple(dict.fromkeys((*DCC_NAMES, *adapter_names())))
         for dcc in args.dcc:
             if dcc not in accepted:
-                parser.error(
-                    f"argument --dcc: invalid choice: {dcc!r} (choose from {', '.join(accepted)})"
-                )
+                parser.error(msg("cli.dcc", dcc=repr(dcc), choices=", ".join(accepted)))
     return run(
         args.command,
         lambda: (

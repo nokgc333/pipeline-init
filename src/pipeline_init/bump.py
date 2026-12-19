@@ -11,6 +11,7 @@ from pipeline_init.config.names import NameMismatchError, NameRule
 from pipeline_init.config.rulesets import RulesetError
 from pipeline_init.config.tokens import Token, TokenKind, unsafe_path_reason
 from pipeline_init.errors import BumpInputError, ConflictError
+from pipeline_init.messages import msg
 from pipeline_init.output import CommandResult
 from pipeline_init.rollback import CreatedPaths
 
@@ -24,16 +25,18 @@ def _source_path(root: Path, argument: str) -> Path:
             (parent for parent in reversed(path.parents) if parent.resolve() == root), None
         )
         if anchor is None:
-            raise ValueError("path is outside the project root")
+            raise BumpInputError(argument, "path", msg("bump.outside"))
         relative = path.relative_to(anchor)
         current = root
         for part in relative.parts:
             current /= part
             if not current.resolve().is_relative_to(root):
-                raise ValueError("path or parent resolves outside the project root")
+                raise BumpInputError(argument, "path", msg("bump.escape"))
         if path.is_symlink() or not path.is_file():
-            raise ValueError("source must be an existing regular file, not a symlink")
+            raise BumpInputError(argument, "path", msg("bump.source"))
         return path.resolve()
+    except BumpInputError:
+        raise
     except (OSError, ValueError, RuntimeError) as error:
         raise BumpInputError(argument, "path", str(error)) from error
 
@@ -63,7 +66,7 @@ def _next_name(
     width = token.width
     assert width is not None
     if len(digits) > width and token.overflow == "fail":
-        raise NameMismatchError("version overflow")
+        raise NameMismatchError(msg("bump.overflow"))
     return rule.format({**values, token.name: digits.zfill(width)}), version
 
 
@@ -73,7 +76,7 @@ def _sibling_names(folder: Path) -> list[str]:
 
 
 def _check_target(target: Path) -> None:
-    conflict = ConflictError(str(target), "target", "already exists; nothing was written")
+    conflict = ConflictError(str(target), "target", msg("init.exists"))
     if target.exists() or target.is_symlink():
         raise conflict
     with os.scandir(target.parent) as entries:
@@ -88,7 +91,7 @@ def _copy(source: Path, target: Path) -> None:
             try:
                 writer = paths.create_binary_file(target)
             except FileExistsError as error:
-                raise ConflictError(str(target), "target", "already exists") from error
+                raise ConflictError(str(target), "target", msg("bump.exists")) from error
             with writer:
                 shutil.copyfileobj(reader, writer, length=_COPY_CHUNK_SIZE)
         shutil.copymode(source, target)
@@ -99,12 +102,10 @@ def bump(project: Project, argument: str, *, apply: bool = False) -> CommandResu
     source = _source_path(project.root, argument)
     rule = project.ruleset.templates.get("file")
     if rule is None:
-        raise RulesetError(project.ruleset.name, "templates.file", "file template is not defined")
+        raise RulesetError(project.ruleset.name, "templates.file", msg("bump.no_template"))
     token = next((item for item in rule.tokens if item.kind is TokenKind.VERSION), None)
     if token is None:
-        raise RulesetError(
-            project.ruleset.name, "templates.file", "file template has no version token"
-        )
+        raise RulesetError(project.ruleset.name, "templates.file", msg("bump.no_version"))
     try:
         values = rule.parse(source.name)
         name, version = _next_name(rule, token, values, _sibling_names(source.parent))
@@ -114,7 +115,7 @@ def bump(project: Project, argument: str, *, apply: bool = False) -> CommandResu
         if reason is not None:
             raise NameMismatchError(reason)
     except NameMismatchError as error:
-        raise BumpInputError(argument, "templates.file", str(error)) from error
+        raise BumpInputError(argument, "templates.file", error.args[0]) from error
     _check_target(target)
     if apply:
         try:
@@ -125,7 +126,7 @@ def bump(project: Project, argument: str, *, apply: bool = False) -> CommandResu
             raise BumpInputError(argument, "copy", error.strerror or str(error)) from error
     return CommandResult(
         0,
-        f"{'Created' if apply else 'Next'}: {relative}",
+        msg("bump.created", path=relative) if apply else msg("bump.next", path=relative),
         {
             "source": source.relative_to(project.root).as_posix(),
             "next": relative,

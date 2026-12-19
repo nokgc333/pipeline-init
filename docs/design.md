@@ -6,6 +6,7 @@ Beta features are complete except for real-DCC acceptance checks.
 IF-004 discovery, initialization, and the Houdini, Unreal Engine, and Blender adapters are implemented.
 FR-012 version-control examples and IF-005 input are implemented; real Perforce checks are pending.
 IF-003 report output and IF-005 standard-input path lists are implemented.
+FR-013 command messages support English and Japanese; configuration reasons await PR 2.
 The public Python API and bundled rulesets are available; see the [README](../README.md).
 
 ## Purpose and scope
@@ -64,7 +65,7 @@ Runtime dependencies remain empty because the reader must run inside Python bund
 with Unreal Engine, Houdini, and Blender without installing external packages.
 TOML is read using standard-library `tomllib`; paths use `pathlib`.
 [Layer tests](../tests/test_layers.py) enforce imports from entry to application to core.
-Core modules are `config`, `frozen`, `errors`, `rollback`, `schemas`, and `output`;
+Core modules are `config`, `frozen`, `errors`, `rollback`, `schemas`, `messages`, and `output`;
 application modules include `init`, `registry`, `api`, `doctor`, and `schema_export`; entry modules are `cli`, `__main__`, and the package initializer.
 The initializer imports only the public API. DCC SDK and version-control imports are forbidden.
 Static adapter imports are forbidden outside the adapter package; `registry` loads selected factories by name.
@@ -207,6 +208,41 @@ Missing parents are usage errors (exit 2); parent folders are never created.
 Human output is `Wrote <path>`; JSON uses IF-002 with `{"name": NAME, "path": FILE}`.
 Unusable output paths, permission errors, and overlong names exit 2; other I/O failures exit 5.
 Success exits 0 and unexpected internal failures exit 5.
+
+### FR-013: Message language
+
+The core `messages` module imports only the standard library. `CATALOG` maps stable keys
+such as `check.summary` to English and Japanese `str.format` templates with identical named fields.
+`msg()` returns a `Msg`, a `str` subclass whose value is always the English text.
+It keeps the key and stringified parameters; braces in parameter values are never parsed again.
+Nested messages retain their keys separately, allowing truncated collision lists and composed
+reasons to render in Japanese while `.params` remains a mapping of strings.
+Equality, hashing, f-strings, exception strings, and JSON serialization retain English behavior.
+Plain strings and unknown message keys render unchanged as an English fallback.
+
+`CommandResult.from_lines()` retains each line's message fragments and constructs the compatible
+English `.text`; `render_human()` translates those fragments before joining and escaping them.
+Only the CLI selects a language, once per `run`, and applies it only to human output.
+JSON results, errors, IF-003 reports, raw schemas, and Python API strings remain English.
+The error frame keeps `error:`, source, and location, translating only a structured reason.
+Doctor check IDs and severity tokens remain English. Narrow streams use `backslashreplace`.
+
+A nonempty `PIPELINE_INIT_LANG` wins: `en`/`ja` and their case-insensitive locale forms
+(`ja_JP`, `ja-JP`, `ja_JP.UTF-8`, `en_US.UTF-8`) are accepted; other values force English.
+Otherwise the first nonempty `LC_ALL`, `LC_MESSAGES`, or `LANG` decides (`ja*` means Japanese).
+If none exists on Windows, `GetUserDefaultLocaleName` supplies the user locale through ctypes;
+any failure defaults to English. Other systems default to English without environment settings.
+Argparse help, usage, and its own diagnostics remain English; application-written usage reasons
+are translated.
+
+Delivery uses two PRs: PR 1 adds the mechanism and command-owned text in check, doctor, init,
+bump, schema, and CLI diagnostics, including baseline and exception findings.
+PR 2 migrates configuration, ruleset, token, naming, template, exception, and baseline parser
+reasons. Those reasons remain plain English strings during PR 1.
+Gettext was rejected because it requires a compile step and package data.
+A regex phrase table was rejected because matching dynamic English sentences is fragile.
+Catalog integrity, AST key usage, locale selection with fake Windows APIs, arbitrary parameter
+text, cross-language JSON byte identity, and ASCII streams are covered by tests.
 
 ### IF-003: Shared report format
 

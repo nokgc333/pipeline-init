@@ -20,6 +20,7 @@ from pipeline_init.config.rulesets import (
     resolve_ruleset,
 )
 from pipeline_init.errors import ConflictError
+from pipeline_init.messages import msg
 from pipeline_init.output import CommandResult
 from pipeline_init.registry import (
     AdapterContext,
@@ -30,8 +31,8 @@ from pipeline_init.registry import (
 )
 from pipeline_init.rollback import CreatedPaths
 
-_FOLDER_CONFLICT = "exists and is not a directory; nothing was written"
-_FOLDER_ESCAPE = "resolves outside the project; nothing was written"
+_FOLDER_CONFLICT = msg("init.folder_conflict")
+_FOLDER_ESCAPE = msg("init.escape")
 
 
 def _plan_folders(target: Path, folders: tuple[str, ...]) -> list[Path]:
@@ -101,8 +102,7 @@ def _plan_adapters(
                 raise ConflictError(
                     str(target / relative),
                     value,
-                    f"conflicts with '{folder_paths[key]}' "
-                    "(differs only by case or Unicode normalization); nothing was written",
+                    msg("init.case_conflict", path=folder_paths[key]),
                 )
             folder_paths[key] = value
     config_key = _path_key(CONFIG_FILENAME)
@@ -134,9 +134,7 @@ def _path_key(path: str) -> str:
 
 
 def _file_conflict(path: Path, relative: str) -> ConflictError:
-    return ConflictError(
-        str(path), relative, "already exists or conflicts with planned paths; nothing was written"
-    )
+    return ConflictError(str(path), relative, msg("init.file_conflict"))
 
 
 def _create_files(target: Path, files: list[OutputFile], paths: CreatedPaths) -> None:
@@ -155,7 +153,7 @@ def add_missing_folders(
     """Create missing folders and adapter files, leaving existing files untouched."""
     config = target / CONFIG_FILENAME
     if not config.is_file():
-        raise ConfigError(str(config), CONFIG_FILENAME, "not found; run init without --add-missing")
+        raise ConfigError(str(config), CONFIG_FILENAME, msg("init.missing_config"))
     project = load_config(config)
     resolved = resolve_project_ruleset(ruleset, project, str(config))
     folders, files = _plan_adapters(
@@ -170,10 +168,13 @@ def add_missing_folders(
             _create_folders(target, folders, paths)
             _create_files(target, files, paths)
     created = [*map(str, folders), *(str(target / file.path) for file in files)]
-    action = "would create" if dry_run else "created"
-    return CommandResult(
+    lines = [
+        (msg("init.would_create", path=path) if dry_run else msg("init.created", path=path),)
+        for path in created
+    ]
+    return CommandResult.from_lines(
         0,
-        "\n".join(f"{action} {path}" for path in created) or "nothing to add",
+        lines or [(msg("init.nothing"),)],
         {"dry_run": dry_run, "created": created},
     )
 
@@ -190,7 +191,7 @@ def init_project(
     try:
         name.encode("utf-8")
     except UnicodeEncodeError as error:
-        raise ConfigError("--name", "project.name", "must be encodable as UTF-8") from error
+        raise ConfigError("--name", "project.name", msg("init.utf8")) from error
     resolved = resolve_ruleset(ruleset)
     ruleset_file = None
     if is_ruleset_path(ruleset):
@@ -203,8 +204,8 @@ def init_project(
     parse_config(text, "--name")
     config = target / CONFIG_FILENAME
     if target.exists() and not target.is_dir():
-        raise ConflictError(str(target), "target", "not a directory")
-    conflict = ConflictError(str(config), CONFIG_FILENAME, "already exists; nothing was written")
+        raise ConflictError(str(target), "target", msg("init.not_directory"))
+    conflict = ConflictError(str(config), CONFIG_FILENAME, msg("init.exists"))
     if config.exists() or config.is_symlink():
         raise conflict
     folders, files = _plan_adapters(target, name, resolved, dccs)
@@ -222,9 +223,12 @@ def init_project(
                     stream.write(text)
             except FileExistsError as error:
                 raise conflict from error
-    action = "would create" if dry_run else "created"
-    return CommandResult(
+    lines = [
+        (msg("init.would_create", path=path) if dry_run else msg("init.created", path=path),)
+        for path in created
+    ]
+    return CommandResult.from_lines(
         0,
-        "\n".join(f"{action} {path}" for path in created),
+        lines,
         {"dry_run": dry_run, "created": created},
     )

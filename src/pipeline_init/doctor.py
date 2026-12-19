@@ -22,7 +22,8 @@ from pipeline_init.config.rulesets import (
     resolve_ruleset,
 )
 from pipeline_init.errors import PipelineInitError
-from pipeline_init.output import CommandResult, safe_text
+from pipeline_init.messages import msg
+from pipeline_init.output import CommandResult
 from pipeline_init.registry import AdapterContext, adapter_names, load_adapter, plan_outputs
 
 _CHECKS = ("project", "ruleset", "layout", "exceptions", "baseline", "adapters")
@@ -73,11 +74,11 @@ def _layout(root: Path, resolved: Ruleset) -> list[Problem]:
                         "layout",
                         "warning",
                         folder,
-                        "missing folder; run pipeline-init init --add-missing",
+                        msg("doctor.missing_folder"),
                     )
                 )
             elif not path.is_dir():
-                problems.append(Problem("layout", "error", folder, "exists but is not a directory"))
+                problems.append(Problem("layout", "error", folder, msg("doctor.not_directory")))
         except _INPUT_ERRORS as error:
             problems.append(Problem("layout", "error", folder, str(error)))
     return problems
@@ -93,7 +94,7 @@ def _exceptions(root: Path) -> list[Problem]:
                     "exceptions",
                     "error",
                     location,
-                    f"Exception for {item.path!r} needs a non-empty reason and approver",
+                    msg("doctor.incomplete", path=repr(item.path)),
                 )
             )
         if item.expires is not None and item.expires < date.today():
@@ -102,7 +103,7 @@ def _exceptions(root: Path) -> list[Problem]:
                     "exceptions",
                     "warning",
                     location,
-                    f"Exception for {item.path!r} expired on {item.expires}",
+                    msg("doctor.expired", path=repr(item.path), date=item.expires),
                 )
             )
     return problems
@@ -118,7 +119,7 @@ def _baseline(root: Path) -> list[Problem]:
                         "baseline",
                         "warning",
                         item.path,
-                        f"path no longer exists (rule {item.rule_id})",
+                        msg("doctor.baseline_missing", rule=item.rule_id),
                     )
                 )
         except _INPUT_ERRORS as error:
@@ -134,7 +135,7 @@ def _adapters(root: Path, config: ProjectConfig, resolved: Ruleset | None) -> li
             continue
         location = f"dcc.{name}"
         if name not in available and name not in DCC_NAMES:
-            problems.append(Problem("adapters", "warning", location, "no registered adapter"))
+            problems.append(Problem("adapters", "warning", location, msg("doctor.no_adapter")))
             continue
         try:
             adapter = load_adapter(name)
@@ -158,9 +159,9 @@ def _adapters(root: Path, config: ProjectConfig, resolved: Ruleset | None) -> li
             try:
                 reason = None
                 if path.is_symlink():
-                    reason = "is a symlink"
+                    reason = msg("doctor.symlink")
                 elif not path.resolve().is_relative_to(root.resolve()):
-                    reason = "resolves outside the project root"
+                    reason = msg("doctor.escape")
                 elif not path.exists():
                     if output in plan.folders or not directory:
                         problems.append(
@@ -168,21 +169,21 @@ def _adapters(root: Path, config: ProjectConfig, resolved: Ruleset | None) -> li
                                 "adapters",
                                 "warning",
                                 output,
-                                "missing adapter output; run pipeline-init init --add-missing",
+                                msg("doctor.missing_output"),
                             )
                         )
                     continue
                 elif directory and not path.is_dir():
-                    reason = "exists but is not a directory"
+                    reason = msg("doctor.not_directory")
                 elif not directory and not path.is_file():
-                    reason = "exists but is not a regular file"
+                    reason = msg("doctor.not_file")
                 if reason is not None:
                     problems.append(
                         Problem(
                             "adapters",
                             "error",
                             output,
-                            f"{reason}; init --add-missing would refuse",
+                            msg("doctor.refuse", reason=reason),
                         )
                     )
             except _INPUT_ERRORS as error:
@@ -209,7 +210,7 @@ def doctor(path: Path = Path("."), *, ruleset: str | None = None) -> CommandResu
                     "project",
                     "error",
                     CONFIG_FILENAME,
-                    f"no pipeline.toml found from {path} upward",
+                    msg("doctor.no_config", path=path),
                 )
             problems.append(problem)
         problems.extend(
@@ -227,8 +228,11 @@ def doctor(path: Path = Path("."), *, ruleset: str | None = None) -> CommandResu
                         "ruleset",
                         "warning",
                         "project.ruleset_version",
-                        f"recorded version {config.ruleset_version} "
-                        f"differs from loaded version {resolved.version}",
+                        msg(
+                            "doctor.version",
+                            recorded=config.ruleset_version,
+                            loaded=resolved.version,
+                        ),
                     )
                 )
         elif ruleset is not None:
@@ -259,16 +263,22 @@ def doctor(path: Path = Path("."), *, ruleset: str | None = None) -> CommandResu
     problems.sort(key=lambda item: (_CHECKS.index(item.check), item.location, item.message))
     errors = sum(item.severity == "error" for item in problems)
     warning_count = sum(item.severity == "warning" for item in problems)
-    lines = [
-        safe_text(f"{item.severity}: {item.check}: {item.location}: {item.message}")
-        for item in problems
+    lines: list[tuple[str, ...]] = [
+        (f"{item.severity}: {item.check}: {item.location}: ", item.message) for item in problems
     ]
-    lines.append(f"{errors} errors, {warning_count} warnings" if problems else "No problems found")
-    return CommandResult(
+    lines.append(
+        (
+            msg("doctor.summary", errors=errors, warnings=warning_count)
+            if problems
+            else msg("doctor.no_problems"),
+        )
+    )
+    return CommandResult.from_lines(
         3 if errors else 0,
-        "\n".join(lines),
+        lines,
         {
             "problems": [asdict(item) for item in problems],
             "summary": {"error": errors, "warning": warning_count},
         },
+        escape=True,
     )

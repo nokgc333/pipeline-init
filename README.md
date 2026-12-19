@@ -10,6 +10,8 @@ Project scaffolding, naming-convention checks and safe version bumps for game pi
 Beta features are complete except for verification inside real DCCs. Project initialization,
 file checks, version bumps, diagnosis, schema export, and the shared configuration reader work today.
 Version-control integration examples are available; real Perforce checks are pending.
+English and Japanese command messages are available; configuration error reasons remain English
+until the second translation PR.
 v1.0 is targeted for late December 2026.
 
 Implemented:
@@ -56,6 +58,33 @@ ruleset_version = "0.4.0"
 
 [dcc.unreal]
 enabled = true
+```
+
+## Language
+
+Human command output supports English and Japanese. Examples outside this section show English.
+
+- `PIPELINE_INIT_LANG` selects `en` or `ja`, case-insensitively. Locale forms such as
+  `ja_JP`, `ja-JP`, `ja_JP.UTF-8`, and `en_US.UTF-8` are also accepted.
+- A nonempty value takes precedence over OS settings. Unsupported values select English.
+- When it is unset or empty, the first nonempty `LC_ALL`, `LC_MESSAGES`, or `LANG` decides:
+  Japanese locales (`ja*`) select Japanese; `C`, `POSIX`, and other locales select English.
+- On Windows, when none of these variables is set, the Windows user locale decides.
+  If language detection fails, the default is English.
+- JSON output, reports (IF-002/IF-003), raw schemas, Python API values, and exception strings
+  stay English. Paths, rule IDs, options, and command names are unchanged.
+- Argparse help, usage, and its own argument diagnostics stay English. Application-written
+  argument reasons are translated. Configuration/ruleset/template reasons fall back to English
+  until PR 2; the surrounding command messages are translated now.
+
+After the quickstart, inside `sample-game`, this command exits `0`:
+
+```sh
+PIPELINE_INIT_LANG=ja pipeline-init check assets/tree_model_v001.blend
+```
+
+```text
+問題は見つかりませんでした
 ```
 
 ## Check files
@@ -459,7 +488,8 @@ Global options go before the subcommand.
 - `--dcc NAME`: Enable `houdini`, `unreal`, `blender`, or a discovered adapter in the configuration. Repeat for multiple DCCs.
 - `--dry-run`: Show planned paths without writing.
 - `--add-missing`: Add missing ruleset/adapter folders and adapter files to an existing project; preserve existing regular files. Leave `pipeline.toml` unchanged. An optional `--ruleset` overrides resolution, but its name must match `project.ruleset`; `--name` and `--dcc` are rejected.
-- `--format {human,json}`: Global option; default is `human`.
+- `--format {human,json}`: Global option; default is `human`. Only human output is localized.
+- `PIPELINE_INIT_LANG=en|ja`: Environment variable for human output; see [Language](#language).
 - `--debug`: Global option; show tracebacks for unexpected errors.
 - `--version`: Show the package version.
 - `-h`, `--help`: Show help for the CLI or any subcommand.

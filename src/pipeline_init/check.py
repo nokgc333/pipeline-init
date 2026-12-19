@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from pipeline_init.config.names import NameMismatchError
 from pipeline_init.config.rulesets import Ruleset, RulesetError
 from pipeline_init.config.tokens import TokenKind
+from pipeline_init.messages import msg
 
 _DISALLOWED_CHARACTER = re.compile(r"[^A-Za-z0-9_.-]")
 _REPLACEMENT_RUN = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -34,7 +35,14 @@ def _summarize(names: list[str]) -> str:
     """List the first few names, quoted, and count the rest."""
     shown = ", ".join(map(repr, names[:_SHOWN_VARIANTS]))
     hidden = len(names) - _SHOWN_VARIANTS
-    return f"{shown} and {hidden} more" if hidden > 0 else shown
+    return msg("check.more", shown=shown, count=hidden) if hidden > 0 else shown
+
+
+def _join_summaries(summaries: list[str]) -> str:
+    result = summaries[0]
+    for summary in summaries[1:]:
+        result = msg("check.join", left=result, right=summary)
+    return result
 
 
 def _case_findings(paths: list[str]) -> list[Finding]:
@@ -72,7 +80,7 @@ def _case_findings(paths: list[str]) -> list[Finding]:
     for path, positions in path_nodes.items():
         summaries = [collisions[node] for node in positions if node in collisions]
         if summaries:
-            message = f"Names differ only in case: {'; '.join(summaries)}"
+            message = msg("check.case", names=_join_summaries(summaries))
             findings.append(Finding("PI-K001", "error", path, message))
     return findings
 
@@ -112,7 +120,7 @@ def _check_paths(
                     "PI-L001",
                     "error",
                     path,
-                    f"Path length {len(path)} exceeds {_MAX_PATH_LENGTH} characters",
+                    msg("check.length", length=len(path), limit=_MAX_PATH_LENGTH),
                 )
             )
         if folder not in allowed_folders:
@@ -129,7 +137,7 @@ def _check_paths(
                         "PI-C001",
                         "error",
                         path,
-                        f"Segment {segment!r} contains disallowed character {bad.group()!r}",
+                        msg("check.character", segment=repr(segment), character=repr(bad.group())),
                     )
                 )
                 break
@@ -141,8 +149,12 @@ def _check_paths(
                     "PI-P001",
                     "error",
                     path,
-                    f"Extension '{extension}' is not allowed in {folder} "
-                    f"(allowed: {', '.join(allowed)})",
+                    msg(
+                        "check.extension",
+                        extension=extension,
+                        folder=folder,
+                        allowed=", ".join(allowed),
+                    ),
                 )
             )
         if _DISALLOWED_CHARACTER.search(name) is not None:
@@ -155,7 +167,7 @@ def _check_paths(
                     "PI-N001",
                     "error",
                     path,
-                    f"File name does not match the template {rule.template.source}: {error}",
+                    msg("check.name", template=rule.template.source, reason=error),
                 )
             )
 

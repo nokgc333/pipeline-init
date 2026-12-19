@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from pipeline_init.check import Finding
 from pipeline_init.config.baseline import BASELINABLE_RULE_IDS, BaselineEntry
+from pipeline_init.messages import msg
 
 
 def apply_baseline(
@@ -23,7 +24,7 @@ def apply_baseline(
                 "PI-B001",
                 "warning",
                 path,
-                f"Baseline entry for {rule} no longer matches; run --write-baseline to remove it",
+                msg("baseline.stale", rule=rule),
             )
             for path, rule in sorted(pairs - found)
         )

@@ -6,6 +6,7 @@ from datetime import date
 from pipeline_init.check import Finding
 from pipeline_init.config.exceptions import EXCEPTIONS_FILENAME, PathException
 from pipeline_init.config.rulesets import compile_glob, glob_matches
+from pipeline_init.messages import msg
 
 
 def apply_exceptions(
@@ -25,8 +26,12 @@ def apply_exceptions(
                     "PI-X001",
                     "error",
                     EXCEPTIONS_FILENAME,
-                    f"Exception {item.index} for {item.path!r} ({item.rule}) "
-                    "needs a non-empty reason and approver",
+                    msg(
+                        "exceptions.incomplete",
+                        index=item.index,
+                        path=repr(item.path),
+                        rule=item.rule,
+                    ),
                 )
             )
         elif item.expires is None or today <= item.expires:
@@ -53,8 +58,12 @@ def apply_exceptions(
                             "PI-X002",
                             "warning",
                             EXCEPTIONS_FILENAME,
-                            f"Exception {item.index} for {item.path!r} ({item.rule}) "
-                            "matches no finding",
+                            msg(
+                                "exceptions.unused",
+                                index=item.index,
+                                path=repr(item.path),
+                                rule=item.rule,
+                            ),
                         )
                     )
     return sorted(result, key=lambda finding: (finding.path, finding.rule_id))

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 from pipeline_init.errors import BumpInputError, ConflictError
+from pipeline_init.messages import msg
 from pipeline_init.output import CommandResult
 from pipeline_init.rollback import CreatedPaths
 from pipeline_init.schemas import load_schema
@@ -13,7 +14,7 @@ def export_schema(name: str, *, output: Path | None = None) -> CommandResult:
     text = json.dumps(load_schema(name), indent=2, ensure_ascii=False) + "\n"
     if output is None:
         return CommandResult(0, text)
-    conflict = ConflictError(str(output), "file", "already exists; nothing was written")
+    conflict = ConflictError(str(output), "file", msg("init.exists"))
     # Windows reports a directory as PermissionError and may follow a dangling link, so look first.
     if os.path.lexists(output):
         raise conflict
@@ -31,4 +32,4 @@ def export_schema(name: str, *, output: Path | None = None) -> CommandResult:
         ):
             raise BumpInputError(str(output), "file", str(error)) from error
         raise
-    return CommandResult(0, f"Wrote {output}", {"name": name, "path": str(output)})
+    return CommandResult(0, msg("schema.wrote", path=output), {"name": name, "path": str(output)})
