@@ -538,6 +538,7 @@ Exit codes:
 - Naming and ruleset folder checks reject unsafe paths and Windows names. Planned new folders must resolve inside the project root.
 - Validated names and ruleset folder paths have UTF-8 limits of 255 bytes per segment and 4096 bytes per relative path.
 - Loaded configuration and rulesets are immutable, including nested DCC and tool settings.
+- To report a vulnerability, follow [SECURITY.md](SECURITY.md) (private reporting, not a public issue).
 
 ## Design
 

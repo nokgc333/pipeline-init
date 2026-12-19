@@ -1,0 +1,42 @@
+# Security policy
+
+## Supported versions
+
+Only the latest released version receives security fixes. Before 1.0.0, a fix may require a new
+`0.Y.Z` release rather than a patch to an older one.
+
+## Reporting a vulnerability
+
+Please do not open a public issue for a vulnerability. Use GitHub's private reporting instead:
+
+1. Open the [Security tab](https://github.com/nokgc333/pipeline-init/security) of this repository.
+2. Choose **Report a vulnerability** and describe the problem.
+
+Include the affected version (`pipeline-init --version`), your operating system and Python version,
+the smallest input that reproduces the problem (a `pipeline.toml`, a ruleset, or a file list), and
+the effect you observed.
+
+This is a small project maintained by one person, so there is no guaranteed response time. Reports
+are read on a best-effort basis; a confirmed vulnerability is fixed in a new release and credited
+in the release notes unless you ask to stay anonymous.
+
+## Scope
+
+`pipeline-init` has no network access, no credentials, and no personal data. It reads project
+files and writes only below the project root. Reports are in scope when they show that:
+
+- a path built from a template, token, adapter output or command-line argument can leave the
+  project root, or that an existing file can be overwritten;
+- a malicious `pipeline.toml`, ruleset, exceptions file or baseline can run code, read files
+  outside the project, or make a command hang or exhaust memory (for example through a crafted
+  regular expression);
+- `check --all` follows a symbolic link out of the project root.
+
+Out of scope:
+
+- Adapters are Python packages that the user installed. They run as normal Python code, so a
+  malicious installed adapter is a supply-chain problem, not a flaw in this tool. Note that
+  `python -m pipeline_init` run inside an untrusted folder can import adapters from distributions
+  in the current directory; this is a property of `python -m` and is documented in the README.
+- Findings that need write access to the user's own Python environment or to the project files
+  the user already controls.
