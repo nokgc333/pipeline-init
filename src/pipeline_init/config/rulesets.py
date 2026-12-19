@@ -25,7 +25,7 @@ class RulesetError(PipelineInitError):
 
 
 # A compiled glob is one entry per segment; None stands for "**" (zero or more segments).
-_Glob = tuple[re.Pattern[str] | None, ...]
+_Glob = tuple[str | None, ...]
 
 
 @dataclass(frozen=True)
@@ -86,16 +86,44 @@ def _compile_exclude(pattern: str, *, anchored: bool = False) -> _Glob:
     A pattern without "/" matches at any depth, unless it is anchored to the project root.
     """
     segments = pattern.split("/") if anchored or "/" in pattern else ["**", pattern]
-    compiled: list[re.Pattern[str] | None] = []
+    compiled: list[str | None] = []
     for segment in segments:
         if segment == "**":
             # Repeated "**" adds nothing, so keep one.
             if not compiled or compiled[-1] is not None:
                 compiled.append(None)
         else:
-            text = re.escape(segment).replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
-            compiled.append(re.compile(text))
+            characters: list[str] = []
+            for character in segment:
+                if character != "*" or not characters or characters[-1] != "*":
+                    characters.append(character)
+            compiled.append("".join(characters))
     return tuple(compiled)
+
+
+def _segment_matches(pattern: str, text: str) -> bool:
+    """Match a slash-free segment iteratively, remembering only the most recent star."""
+    pattern_index = 0
+    text_index = 0
+    star_index = -1
+    star_end = 0
+    while text_index < len(text):
+        if pattern_index < len(pattern) and pattern[pattern_index] == "*":
+            star_index = pattern_index
+            star_end = text_index
+            pattern_index += 1
+        elif pattern_index < len(pattern) and pattern[pattern_index] in {"?", text[text_index]}:
+            pattern_index += 1
+            text_index += 1
+        elif star_index != -1:
+            star_end += 1
+            text_index = star_end
+            pattern_index = star_index + 1
+        else:
+            return False
+    while pattern_index < len(pattern) and pattern[pattern_index] == "*":
+        pattern_index += 1
+    return pattern_index == len(pattern)
 
 
 def compile_glob(pattern: str) -> _Glob:
@@ -109,7 +137,7 @@ def glob_matches(pattern: _Glob, path: str) -> bool:
 
 
 def _glob_matches(glob: _Glob, parts: list[str], *, any_prefix: bool = False) -> bool:
-    """Match path segments in one pass over the path, so the time stays linear in its length.
+    """Walk path segments once, with at most text length times pattern length per segment.
 
     With any_prefix, matching a leading part of the path (a parent folder) also counts.
     """
@@ -131,7 +159,7 @@ def _glob_matches(glob: _Glob, parts: list[str], *, any_prefix: bool = False) ->
                 matcher = glob[state]
                 if matcher is None:
                     following.add(state)
-                elif matcher.fullmatch(part) is not None:
+                elif _segment_matches(matcher, part):
                     following.add(state + 1)
         states = expand(following)
         if any_prefix and len(glob) in states:
