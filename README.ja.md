@@ -8,6 +8,7 @@
 ## 状態
 
 実DCCでの検証を除き、βの機能は実装済み。プロジェクトの初期化・ファイルの検査・版の繰り上げ・診断・スキーマ出力・共通設定の読み込みを利用できる。
+バージョン管理連携の例を用意済み。実 Perforce での確認は未実施。
 v1.0は2026年12月下旬を予定。
 
 実装済み:
@@ -91,6 +92,97 @@ pipeline-init check assets/props/Tree_Model_v3.blend
 ```sh
 git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -z
 ```
+
+## バージョン管理連携
+
+### pre-commit
+
+pre-commit を別途インストールし、Git リポジトリに `.pre-commit-config.yaml` を追加する。
+`v0.1.0` は公開済みタグに置き換えるための仮値であり、公開の有無を示さない。
+
+```yaml
+repos:
+  - repo: https://github.com/nokgc333/pipeline-init
+    rev: v0.1.0 # Replace with a released tag
+    hooks:
+      - id: pipeline-init-check
+      - id: pipeline-init-check-all
+```
+
+```sh
+pre-commit install
+pre-commit run --hook-stage manual
+```
+
+通常フックは、ステージ済みの存在するファイルを Git ルート相対の引数として受け取る。
+標準入力は使わない。手動フックはファイル名の引数なしでプロジェクト全体を検査する。
+実行時の cwd は Git ルートなので、`pipeline.toml` はそこか上位に必要。
+独自ルールセットも参照可能にする。Git ルートの下にあるプロジェクトは発見できない。
+`-` で始まるファイル名は引数解析で拒否され（終了コード `2`）、コミットを止める。
+
+緊急時は `SKIP=pipeline-init-check git commit` で通常フックだけをスキップできる。
+`git commit --no-verify` は Git フックを迂回するため、許可するかはチームで決める。
+CLI 故障時の NFR-001 復旧手順は、設定からフックの項目を削除するか、
+`pre-commit uninstall` を実行すること。修復後に戻す。
+
+### GitHub Actions
+
+[ワークフロー例](examples/github-actions/pipeline-init.yml) を利用先の
+`.github/workflows/` にコピーする。この場所では無効で、既存 CI は変更しない。
+Git ルートから上位に設定を発見できる構成にする。
+checkout と setup-uv は既存 CI と同じ SHA・版コメントに固定してあり、更新時も固定を保つ。
+PR ジョブは全履歴を取得し、`github.base_ref` を `env` の `BASE_REF` に渡す。
+シェルのスクリプトへ式を直接埋め込まない。毎週・手動のジョブは全件を検査する。
+次の同等コマンドでは `BASE_REF` に PR の取り込み先ブランチ名を設定する。
+
+```sh
+git diff --name-only -z --diff-filter=d "origin/${BASE_REF}...HEAD" | \
+  uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --stdin -z
+uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --all
+```
+
+初回の PyPI 公開後は Git からの導入部分を `uvx pipeline-init` に置き換える。
+変更ファイルのテストは一時 Git リポジトリの diff を
+`python -B -m pipeline_init check --stdin -z` に渡す。
+正常名は `0`、違反名は `1` で終了し、削除済みの違反名は除外される。
+リモートからの導入と Actions の実行にはネットワークが必要で、ローカル同等テストでは
+そのサービス自体を検証しない。
+
+### Perforce
+
+[submit_trigger.py](examples/perforce/submit_trigger.py) をサーバーにコピーし、
+Python 3.11 以上と CLI を用意する。次の折り返しを空白でつなぎ、
+triggers テーブルの1行として登録する:
+
+```text
+pipeline-init change-submit //depot/game/...
+  "python3 /opt/triggers/submit_trigger.py --changelist %changelist%
+  --depot-root //depot/game/ --project-dir /opt/pipeline-project"
+```
+
+先頭フィールドの `pipeline-init` はトリガー名、第2フィールドは `change-submit` の種別。
+サーバーにワークスペースは不要。`/opt/pipeline-project` に `pipeline.toml` と
+独自ルールセットのコピーを置く。名前だけを調べるので、対象ファイルの実体は不要。
+`p4 -G describe -s <changelist>` の全 marshal レコードを読み、
+`delete`・`move/delete`・`purge`・`archive` を除外する。
+`//depot/game/` のパス要素単位の接頭辞だけを採用し、`//depot/game2/` は採用しない。
+接頭辞を除いた `/` 区切りの相対パスを NUL 区切りで
+`pipeline-init check --stdin -z` に渡し、プロジェクトディレクトリを cwd とする。
+名前に改行があっても1件として保持する。NUL は depot のファイル名に含められない。
+
+`--p4` の既定値は `p4`、`--pipeline-init` は `pipeline-init`。
+両方とも Windows を含め POSIX 形式の `shlex` で分割するので、空白のある実行パスは
+その形式で引用する。後者には例えば
+`uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init` を指定できる。
+シェルを使わず引数リストで起動する。
+対象なし・検査の終了 `0` は送信を許可し、終了 `1` は標準出力へ結果を表示して拒否する。
+その他の終了値・コマンド不在・p4 失敗・marshal 不正も、
+`pipeline-init trigger:` で始まる1行の診断を出して拒否する。
+NFR-001 の緊急復旧では、管理者が CLI 修復までトリガー行を削除する。
+
+テストは `python -B` で偽 p4 を起動し、実際の `marshal.dumps` 出力を使う。
+depot ファイルのない一時プロジェクトで実 CLI も起動する。
+**実 Perforce サーバーでは未検証**。実 Perforce・DCC での確認は本人が行う。
 
 ## 例外
 

@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import marshal
+import runpy
 import shlex
 import subprocess
 import sys
@@ -424,3 +425,22 @@ def test_missing_project_directory_blocks(
     args[args.index("--project-dir") + 1] = str(case.root / "missing-project")
     assert _main(args) == 1
     _diagnostic(capsys)
+
+
+@pytest.mark.parametrize("record", [{1: "value"}, {"code": 1}, {"depotFile0": "//depot/game/x"}])
+def test_invalid_describe_fields_block(
+    case: TriggerCase, record: dict[object, object], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Reject malformed field types and missing actions without allowing the submit."""
+    case.configure_p4(raw=marshal.dumps(record))
+    assert _main(case.argv()) == 1
+    assert not case.checker_log.exists()
+    _diagnostic(capsys, "p4")
+
+
+def test_script_success_entrypoint(case: TriggerCase, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise the script guard with a fully configured fake submit."""
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), *case.argv()])
+    with pytest.raises(SystemExit) as error:
+        runpy.run_path(str(SCRIPT), run_name="__main__")
+    assert error.value.code == 0

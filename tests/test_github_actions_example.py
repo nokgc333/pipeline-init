@@ -78,6 +78,21 @@ def test_workflow_commands_and_safe_base_ref() -> None:
         assert INSTALL in (ROOT / readme).read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("readme", ["README.md", "README.ja.md"])
+def test_documented_workflow_commands(readme: str) -> None:
+    """Keep both full and changed-file shell commands identical to the README examples."""
+    documented = (ROOT / readme).read_text(encoding="utf-8")
+    workflow = _workflow()
+    for text in (documented, workflow):
+        normalized = re.sub(r"\s+", " ", re.sub(r"\\\s*\n\s*", "", text))
+        assert (
+            'git diff --name-only -z --diff-filter=d "origin/${BASE_REF}...HEAD" | '
+            + INSTALL
+            + " check --stdin -z"
+        ) in normalized
+        assert INSTALL + " check --all" in normalized
+
+
 @pytest.mark.parametrize(("path", "expected"), [("assets/tree_v001.png", 0), ("assets/bad.txt", 1)])
 def test_changed_files_pipeline(tmp_path: Path, path: str, expected: int) -> None:
     """Pipe a real temporary Git diff into check, excluding a deleted invalid name."""

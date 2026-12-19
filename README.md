@@ -9,6 +9,7 @@ Project scaffolding, naming-convention checks and safe version bumps for game pi
 
 Beta features are complete except for verification inside real DCCs. Project initialization,
 file checks, version bumps, diagnosis, schema export, and the shared configuration reader work today.
+Version-control integration examples are available; real Perforce checks are pending.
 v1.0 is targeted for late December 2026.
 
 Implemented:
@@ -91,6 +92,99 @@ For a pre-commit check, run from the Git repository root inside the project:
 ```sh
 git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -z
 ```
+
+## Version control integration
+
+### pre-commit
+
+Install pre-commit separately and add this `.pre-commit-config.yaml` to your Git repository.
+Replace `v0.1.0` with a released tag; it is a placeholder, not an available release claim.
+
+```yaml
+repos:
+  - repo: https://github.com/nokgc333/pipeline-init
+    rev: v0.1.0 # Replace with a released tag
+    hooks:
+      - id: pipeline-init-check
+      - id: pipeline-init-check-all
+```
+
+```sh
+pre-commit install
+pre-commit run --hook-stage manual
+```
+
+The staged hook receives existing staged files as arguments, relative to the Git root;
+it does not read stdin. The manual hook scans the whole project without filename arguments.
+Both run with the Git root as cwd. `pipeline.toml` must be at that root or reachable upward
+from it, with any custom ruleset available there. A project nested below the Git root
+is not discovered. Filenames beginning with `-` are rejected by the argument parser
+(exit `2`), so the staged hook fails closed.
+
+In an emergency, `SKIP=pipeline-init-check git commit` skips just the staged hook.
+Whether to allow `git commit --no-verify` is the team's decision; it bypasses Git hooks.
+For a broken CLI, NFR-001 recovery is to remove the hook entry from the configuration
+or run `pre-commit uninstall`. Restore it after fixing the CLI.
+
+### GitHub Actions
+
+Copy [the workflow example](examples/github-actions/pipeline-init.yml) into your project's
+`.github/workflows/`. It is inactive here and does not change this repository's CI.
+Run it from a Git root where the project configuration is discoverable upward.
+Checkout and setup-uv use the same pinned SHAs and version comments as our CI;
+keep the actions pinned when updating them.
+The PR job fetches full history and passes `github.base_ref` through `BASE_REF` in `env`,
+never through script interpolation. The weekly and manual jobs scan all files.
+The equivalent commands below require `BASE_REF` to name the PR's base branch:
+
+```sh
+git diff --name-only -z --diff-filter=d "origin/${BASE_REF}...HEAD" | \
+  uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --stdin -z
+uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --all
+```
+
+After the first PyPI release, replace the Git install prefix with `uvx pipeline-init`.
+The changed-files test uses a temporary Git repository and pipes the diff into
+`python -B -m pipeline_init check --stdin -z`: valid names exit `0`, invalid names exit `1`,
+and deleted invalid names are excluded. Remote installation and hosted Actions require
+network access; the local equivalent tests do not verify those services.
+
+### Perforce
+
+Copy [submit_trigger.py](examples/perforce/submit_trigger.py) to the server.
+Install Python 3.11+ and the CLI there. Join the wrapped lines with spaces to make
+one triggers-table entry:
+
+```text
+pipeline-init change-submit //depot/game/...
+  "python3 /opt/triggers/submit_trigger.py --changelist %changelist%
+  --depot-root //depot/game/ --project-dir /opt/pipeline-project"
+```
+
+The first field, `pipeline-init`, names the trigger; the second is the `change-submit` type.
+The server has no workspace: `/opt/pipeline-project` holds a copy of `pipeline.toml`
+and any custom ruleset. Only names are checked; depot files need not exist locally.
+The trigger runs `p4 -G describe -s <changelist>` and reads all marshal records.
+It ignores `delete`, `move/delete`, `purge`, and `archive`, and accepts only paths
+under the `//depot/game/` component prefix, excluding `//depot/game2/`.
+It strips that prefix and sends `/`-separated relative paths with NUL delimiters to
+`pipeline-init check --stdin -z` with the project directory as cwd.
+Embedded newlines remain part of one name; NUL cannot occur in depot filenames.
+
+`--p4` defaults to `p4`; `--pipeline-init` defaults to `pipeline-init`.
+Both accept command strings split using POSIX `shlex` quoting, including on Windows;
+quote executable paths with spaces accordingly. For example, the latter accepts
+`uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init`.
+Commands run as argument lists without a shell.
+No matching files or checker exit `0` allows submission. Checker exit `1` shows its output
+on stdout and blocks submission. Other checker exits, missing commands, failed p4 calls,
+and invalid marshal output block with one `pipeline-init trigger:` diagnostic line.
+For NFR-001 emergency recovery, admins remove the trigger line until the CLI is repaired.
+
+Tests invoke a fake p4 through `python -B`, producing real `marshal.dumps` output,
+and run the actual CLI against a temporary project with no depot files.
+This was **not tested against a real Perforce server**. Real Perforce and DCC acceptance
+checks remain with the user.
 
 ## Exceptions
 

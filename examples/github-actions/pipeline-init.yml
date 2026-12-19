@@ -1,0 +1,40 @@
+name: Pipeline naming
+
+on:
+  pull_request:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Keep action SHAs pinned, matching the repository CI.
+# After the first PyPI release, use uvx pipeline-init instead of uvx --from git+... pipeline-init.
+jobs:
+  naming:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.11'
+      - name: Check changed file names
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git diff --name-only -z --diff-filter=d "origin/${BASE_REF}...HEAD" |
+            uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --stdin -z
+
+  full:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.11'
+      - run: uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --all

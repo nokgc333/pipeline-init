@@ -4,6 +4,7 @@ Implemented: IF-001 project configuration, including optional `project.ruleset_f
 and IF-002 JSON results and exit codes for `init`, `check`, `bump`, `doctor`, and file schema exports.
 Beta features are complete except for real-DCC acceptance checks.
 IF-004 discovery, initialization, and the Houdini, Unreal Engine, and Blender adapters are implemented.
+FR-012 version-control examples and IF-005 input are implemented; real Perforce checks are pending.
 IF-003 and IF-005 are described below.
 The public Python API and bundled rulesets are available; see the [README](../README.md).
 
@@ -296,9 +297,30 @@ existing regular output files; output symlinks and directories remain conflicts.
 
 ### IF-005: Standard-input path lists
 
-`check --stdin` will accept one path per line.
-Adding `-z` selects NUL delimiters for unambiguous path lists, including paths with spaces.
-Git pre-commit hooks and Perforce triggers convert their inputs to this contract.
+`check --stdin` accepts one path per line; `-z` selects NUL delimiters, preserving newlines.
+GitHub Actions and Perforce convert their inputs to this common contract.
+
+### FR-012: Version control integration
+
+Integration stays outside `src/`: hook metadata, an inactive workflow example, and a
+stdlib-only Perforce script reuse the existing CLI without changing its behavior.
+The pre-commit staged hook uses argv for existing staged files; the manual hook uses `--all`.
+Both discover configuration upward from the Git root cwd. Leading `-` arguments fail closed
+with exit 2. GitHub Actions filters deletions from NUL-separated diffs, fetches full history,
+passes the base ref through an environment variable, and pins actions to the CI SHAs.
+Schedule and dispatch events run `--all`.
+
+The Perforce trigger reads all `p4 -G describe -s` marshal records, filters deleted actions
+and depot roots by component boundary, and checks project-relative names without a workspace.
+It preserves newline characters using NUL delimiters and sets cwd to the server configuration
+copy. Both command options use POSIX shlex splitting and argv lists, never a shell.
+Findings appear on stdout; operational failures block with one prefixed diagnostic line.
+No matching files or a successful checker returns 0. Other results block with 1.
+Argparse retains its normal help and usage exits.
+NFR-001 recovery removes the hook configuration/uninstalls pre-commit, or removes the
+Perforce trigger line. Emergency bypass policy belongs to the team.
+Tests use a temporary Git repository and Python fake commands emitting real marshal output.
+Real Perforce and DCC acceptance remain the user's responsibility; no real server was tested.
 
 ## Safety principles
 
