@@ -10,7 +10,6 @@ permissions:
   contents: read
 
 # Keep action SHAs pinned, matching the repository CI.
-# After the first PyPI release, use uvx pipeline-init instead of uvx --from git+... pipeline-init.
 jobs:
   naming:
     if: github.event_name == 'pull_request'
@@ -28,7 +27,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           git diff --name-only -z --diff-filter=d "origin/${BASE_REF}...HEAD" |
-            uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --stdin -z
+            uvx pipeline-init check --stdin -z
 
   full:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -38,4 +37,4 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: '3.11'
-      - run: uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --all
+      - run: uvx pipeline-init check --all

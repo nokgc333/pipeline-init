@@ -29,11 +29,11 @@ Houdini・Unreal Engine・Blenderのアダプターを同梱し、外部アダ�
 
 ## クイックスタート
 
-[uv](https://docs.astral.sh/uv/)をインストールする。まだPyPIに公開していないので、uvがこのリポジトリから直接インストールする。
+[uv](https://docs.astral.sh/uv/)をインストールする。
 `sample-game` が存在しない作業用フォルダから実行する。
 
 ```sh
-uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init init sample-game --name sample-game --ruleset game-ue --dcc unreal
+uvx pipeline-init init sample-game --name sample-game --ruleset game-ue --dcc unreal
 cat sample-game/pipeline.toml
 ```
 以下は `init` の出力の抜粋。その次のブロックが作成された設定。
@@ -189,13 +189,12 @@ PR ジョブは全履歴を取得し、`github.base_ref` を `env` の `BASE_REF
 ```sh
 set -o pipefail
 git diff --name-only -z --diff-filter=d "origin/${BASE_REF}...HEAD" | \
-  uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --stdin -z
-uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --all
+  uvx pipeline-init check --stdin -z
+uvx pipeline-init check --all
 ```
 
-タグを指定しない Git URL は既定ブランチを追従する。公開済みタグが利用可能になったら、
-`git+https://github.com/nokgc333/pipeline-init@<tag>` に固定する。
-初回の PyPI 公開後は Git からの導入部分を `uvx pipeline-init` に置き換える。
+バージョンを指定しない場合は最新リリースを追従する。再現性のため、
+`uvx pipeline-init@0.1.0` でバージョンを固定する。
 変更ファイルのテストは一時 Git リポジトリの diff を
 `python -B -m pipeline_init check --stdin -z` に渡す。
 正常名は `0`、違反名は `1` で終了し、削除済みの違反名は除外される。
@@ -231,7 +230,7 @@ depot パスの `%40`・`%23`・`%2A`・`%25` だけを1回復号してから照
 `--p4` の既定値は `p4`、`--pipeline-init` は `pipeline-init`。
 両方とも Windows を含め POSIX 形式の `shlex` で分割するので、空白のある実行パスは
 その形式で引用する。後者には例えば
-`uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init` を指定できる。
+`uvx pipeline-init@0.1.0` を指定できる。
 シェルを使わず引数リストで起動する。
 接続引数は `--p4 "p4 -p %serverport% -u svc_pipeline"` のように渡せる。
 `%serverport%` はトリガーテーブルの変数。この例は実サーバーでは未検証。
@@ -466,7 +465,7 @@ exclude = ["Config/**", "houdini/**", "blender/**", "Content/**"]
 `parse()` はパスの最後の要素を解析する。版を含め、トークンの値は文字列で扱う。
 
 ```sh
-uv run --no-project --with git+https://github.com/nokgc333/pipeline-init python - <<'PYTHON'
+uv run --no-project --with pipeline-init python - <<'PYTHON'
 import pipeline_init
 
 project = pipeline_init.load("sample-game")

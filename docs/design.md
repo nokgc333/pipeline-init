@@ -384,8 +384,8 @@ with exit 2. GitHub Actions filters deletions from NUL-separated diffs, fetches 
 passes the base ref through an environment variable, and pins actions to the CI SHAs.
 The changed-files step uses `shell: bash` for `-eo pipefail`; equivalent README commands
 start with `set -o pipefail` so failed diffs block the check.
-The unpinned Git install URL tracks the default branch; once released, pin to
-`git+https://github.com/nokgc333/pipeline-init@<tag>`.
+Unpinned installs track the latest release; for reproducibility, pin the version with
+`uvx pipeline-init@0.1.0`.
 Schedule and dispatch events run `--all`.
 
 The Perforce trigger reads all `p4 -G describe -s` marshal records, filters deleted actions

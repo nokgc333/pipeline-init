@@ -30,11 +30,11 @@ Houdini, Unreal Engine, and Blender adapters are built in; third-party adapters 
 
 ## Quickstart
 
-Install [uv](https://docs.astral.sh/uv/). The package is not on PyPI yet, so uv installs it from this repository.
+Install [uv](https://docs.astral.sh/uv/).
 Run these commands from a scratch directory where `sample-game` does not exist.
 
 ```sh
-uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init init sample-game --name sample-game --ruleset game-ue --dcc unreal
+uvx pipeline-init init sample-game --name sample-game --ruleset game-ue --dcc unreal
 cat sample-game/pipeline.toml
 ```
 The `init` output below is trimmed. The following block is the created configuration.
@@ -194,13 +194,12 @@ The equivalent Bash commands below require `BASE_REF` to name the PR's base bran
 ```sh
 set -o pipefail
 git diff --name-only -z --diff-filter=d "origin/${BASE_REF}...HEAD" | \
-  uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --stdin -z
-uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --all
+  uvx pipeline-init check --stdin -z
+uvx pipeline-init check --all
 ```
 
-The unpinned Git URL tracks the default branch. Once a released tag is available, pin the
-install to `git+https://github.com/nokgc333/pipeline-init@<tag>`.
-After the first PyPI release, replace the Git install prefix with `uvx pipeline-init`.
+Unpinned installs track the latest release. For reproducibility, pin the version with
+`uvx pipeline-init@0.1.0`.
 The changed-files test uses a temporary Git repository and pipes the diff into
 `python -B -m pipeline_init check --stdin -z`: valid names exit `0`, invalid names exit `1`,
 and deleted invalid names are excluded. Remote installation and hosted Actions require
@@ -235,7 +234,7 @@ Embedded newlines remain part of one name; NUL cannot occur in depot filenames.
 `--p4` defaults to `p4`; `--pipeline-init` defaults to `pipeline-init`.
 Both accept command strings split using POSIX `shlex` quoting, including on Windows;
 quote executable paths with spaces accordingly. For example, the latter accepts
-`uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init`.
+`uvx pipeline-init@0.1.0`.
 Commands run as argument lists without a shell. Connection arguments can be passed through
 `--p4 "p4 -p %serverport% -u svc_pipeline"`; `%serverport%` is a trigger-table variable.
 This is an example and has not been verified on a real server.
@@ -470,7 +469,7 @@ Run this after the quickstart, from the same directory.
 `parse()` reads the final path component. Token values, including versions, are strings.
 
 ```sh
-uv run --no-project --with git+https://github.com/nokgc333/pipeline-init python - <<'PYTHON'
+uv run --no-project --with pipeline-init python - <<'PYTHON'
 import pipeline_init
 
 project = pipeline_init.load("sample-game")
