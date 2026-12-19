@@ -159,7 +159,7 @@ CATALOG: dict[str, dict[str, str]] = {
     },
     "bump.no_version": {
         "en": "file template has no version token",
-        "ja": "ファイル名テンプレートに version トークンなし",
+        "ja": "ファイル名テンプレートに 版トークンなし",
     },
     "bump.created": {"en": "Created: {path}", "ja": "作成: {path}"},
     "bump.next": {"en": "Next: {path}", "ja": "次の版: {path}"},
@@ -243,11 +243,15 @@ CATALOG: dict[str, dict[str, str]] = {
         "ja": "プロジェクト相対の POSIX パスが必要",
     },
     "baseline_config.unknown_key": {"en": "unknown key", "ja": "不明なキー"},
-    "bump.invalid_reason": {"en": "{reason}", "ja": "無効なパス: {reason}"},
-    "bump.name_error": {"en": "{reason}", "ja": "名前が無効: {reason}"},
+    "bump.invalid_reason": {"en": "{reason}", "ja": "作成先: {reason}"},
+    "bump.name_error": {"en": "{reason}", "ja": "版の繰り上げ不可: {reason}"},
     "check.missing_template": {"en": "missing file template", "ja": "ファイル名テンプレートが不足"},
     "config.expected_boolean": {"en": "expected boolean", "ja": "真偽値が必要"},
     "config.expected_table": {"en": "expected table", "ja": "テーブルが必要"},
+    "config.newer_minor": {
+        "en": "{source}: newer minor version {version}; unknown fields are ignored",
+        "ja": "{source}: 新しいマイナー版 {version}。不明なフィールドは無視",
+    },
     "config.nonempty_string": {"en": "expected non-empty string", "ja": "空でない文字列が必要"},
     "config.not_found": {
         "en": "not found in this directory or any parent",
@@ -259,7 +263,7 @@ CATALOG: dict[str, dict[str, str]] = {
     },
     "config.semantic_version": {
         "en": "expected semantic version (at most 9 digits per number)",
-        "ja": "セマンティックバージョンが必要 (各数値は最大 9 桁)",
+        "ja": "版が必要 (MAJOR.MINOR.PATCH 形式、各数値は最大 9 桁)",
     },
     "config.unsupported_major": {
         "en": "unsupported major version {version} (supported: {value}.x)",
@@ -337,7 +341,7 @@ CATALOG: dict[str, dict[str, str]] = {
     },
     "ruleset.file_error": {
         "en": "{ruleset_file}: {reason}",
-        "ja": "規則セットファイル {ruleset_file}: {reason}",
+        "ja": "ルールセットファイル {ruleset_file}: {reason}",
     },
     "ruleset.array_strings": {"en": "expected array of strings", "ja": "文字列の配列が必要"},
     "ruleset.backslash": {"en": "backslash is not allowed", "ja": "バックスラッシュは使用不可"},
@@ -381,7 +385,7 @@ CATALOG: dict[str, dict[str, str]] = {
             " or set project.ruleset_file"
         ),
         "ja": (
-            "{recorded} は同梱規則セット以外。--ruleset または ruleset= でファイルを指定するか"
+            "{recorded} は同梱ルールセット以外。--ruleset または ruleset= でファイルを指定するか"
             " project.ruleset_file を設定"
         ),
     },
@@ -403,13 +407,13 @@ CATALOG: dict[str, dict[str, str]] = {
     },
     "ruleset.semantic_version": {
         "en": "expected semantic version (at most 9 digits per number)",
-        "ja": "セマンティックバージョンが必要 (各数値は最大 9 桁)",
+        "ja": "版が必要 (MAJOR.MINOR.PATCH 形式、各数値は最大 9 桁)",
     },
-    "ruleset.template_error": {"en": "{detail}", "ja": "テンプレートが無効: {detail}"},
+    "ruleset.template_error": {"en": "{detail}", "ja": "テンプレート: {detail}"},
     "ruleset.token_error": {"en": "{detail}", "ja": "トークンが無効: {detail}"},
     "ruleset.unknown_bundled": {
         "en": "unknown bundled ruleset; available: {available}",
-        "ja": "不明な同梱規則セット。使用可能: {available}",
+        "ja": "不明な同梱ルールセット。使用可能: {available}",
     },
     "ruleset.unknown_key": {"en": "unknown key", "ja": "不明なキー"},
     "ruleset.update_project": {
@@ -418,7 +422,7 @@ CATALOG: dict[str, dict[str, str]] = {
     },
     "ruleset.version_only": {
         "en": "only valid for version tokens",
-        "ja": "version トークンでのみ指定可能",
+        "ja": "版トークンでのみ指定可能",
     },
     "ruleset.whole_segment": {
         "en": "** must be a whole segment",

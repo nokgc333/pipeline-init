@@ -2,7 +2,7 @@ import warnings
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from pipeline_init.config.baseline import load_baseline
 from pipeline_init.config.exceptions import EXCEPTIONS_FILENAME, load_exceptions
@@ -214,7 +214,9 @@ def doctor(path: Path = Path("."), *, ruleset: str | None = None) -> CommandResu
                 )
             problems.append(problem)
         problems.extend(
-            Problem("project", "warning", "pipeline.schema_version", str(item.message))
+            Problem(
+                "project", "warning", "pipeline.schema_version", cast(Warning, item.message).args[0]
+            )
             for item in caught
         )
     try:

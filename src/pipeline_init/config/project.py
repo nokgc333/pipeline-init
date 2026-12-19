@@ -75,7 +75,7 @@ def _read_pipeline(data: object, source: str) -> str:
             msg("config.unsupported_major", version=version, value=SCHEMA_VERSION[0]),
         )
     if minor > SCHEMA_VERSION[1]:
-        message = f"{source}: newer minor version {version}; unknown fields are ignored"
+        message = msg("config.newer_minor", source=source, version=version)
         # Point at the caller of parse_config or load_config, not at this module.
         warnings.warn(message, ConfigWarning, stacklevel=4)
     return version

@@ -247,25 +247,32 @@ except that control characters are now escaped; application-written usage reason
 The current release translates command-owned text in check, doctor, init, bump, schema,
 and CLI diagnostics, including baseline and exception findings. Configuration, ruleset,
 token, naming, template, exception, baseline, adapter, and operation error reasons use
-module-prefixed catalog keys. Error reasons stay English strings in the Python API and JSON.
+module-prefixed catalog keys. Catalog-backed error reasons in the Python API are `str`
+subclasses whose value is the English text. For these reasons, `type(e.reason) is str` is false;
+equality, hashing, and JSON serialization are unchanged.
 Template errors retain a nested message in their exception arguments; name mismatch reasons
 remain nested in PI-N001 findings, so the entire human reason can render in Japanese.
 External TOML/JSON parser details, OS error strings, Python exception details, and adapter
 messages stay as supplied. Fixed surrounding sentences are translated; reasons consisting
 only of external text pass through unchanged. An explicit AST-test allowlist records those
-pass-through sites and their justifications. Python warning texts remain English.
+pass-through sites and their justifications. Python warning texts remain English; doctor
+renders captured schema-minor warnings in the selected human-output language.
+
+Gettext was rejected because it requires a compile step and package data.
+A regex phrase table was rejected because matching dynamic English sentences is fragile.
+Catalog integrity, AST key usage, locale selection with fake Windows APIs, arbitrary parameter
+text, cross-language JSON byte identity, and ASCII streams are covered by tests.
+
+Template parsing builds a message object on the no-match path. The measured overhead is
+about 1 microsecond per mismatching name, which is acceptable for this CLI.
 
 For example, after initializing a project in a temporary directory,
 `PIPELINE_INIT_LANG=ja pipeline-init check assets/tree_model_v001.blend --ruleset missing`
 exits `3` with:
 
 ```text
-error: missing: ruleset: 不明な同梱規則セット。使用可能: game-ue, generic
+error: missing: ruleset: 不明な同梱ルールセット。使用可能: game-ue, generic
 ```
-Gettext was rejected because it requires a compile step and package data.
-A regex phrase table was rejected because matching dynamic English sentences is fragile.
-Catalog integrity, AST key usage, locale selection with fake Windows APIs, arbitrary parameter
-text, cross-language JSON byte identity, and ASCII streams are covered by tests.
 
 ### IF-003: Shared report format
 

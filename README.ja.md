@@ -79,10 +79,10 @@ enabled = true
 - argparse のヘルプ・usage・標準の引数診断は英語。
   argparse のエラーテキストは、制御文字をエスケープする点を除いて変更しない。
   アプリケーション自身が書く引数の理由は翻訳。
-- 設定・規則セット・トークン・名前・テンプレート・ベースライン・例外のエラー理由と、
+- 設定・ルールセット・トークン・名前・テンプレート・ベースライン・例外のエラー理由と、
   アダプターや操作のエラー理由も翻訳。TOML/JSON パーサーの詳細・OS のエラー文字列・
   アダプター自身のメッセージなど、外部由来のテキストはそのまま表示。
-  Python の警告文は英語を維持。
+  Python の警告文は英語を維持。doctor が取り込んだスキーマのマイナー版警告は翻訳。
 
 クイックスタート後、`sample-game` 内で実行。終了コードは `0`:
 
@@ -94,14 +94,14 @@ PIPELINE_INIT_LANG=ja pipeline-init check assets/tree_model_v001.blend
 問題は見つかりませんでした
 ```
 
-不明な規則セットを指定すると日本語のエラーを表示。終了コードは `3`:
+不明なルールセットを指定すると日本語のエラーを表示。終了コードは `3`:
 
 ```sh
 PIPELINE_INIT_LANG=ja pipeline-init check assets/tree_model_v001.blend --ruleset missing
 ```
 
 ```text
-error: missing: ruleset: 不明な同梱規則セット。使用可能: game-ue, generic
+error: missing: ruleset: 不明な同梱ルールセット。使用可能: game-ue, generic
 ```
 
 ## ファイルの検査
@@ -350,7 +350,7 @@ fail なら `version overflow` エラーになる。
 `pipeline-init --format json bump PATH` は通常の `result` 内に
 `source`・`next`・`version`（整数）・`applied` を返す。
 終了コードは成功 `0`、入力や作成先が不適切（桁あふれを含む）なら `2`、
-設定・ルールセットの問題（ファイルテンプレートに版トークンがない場合を含む）なら `3`、
+設定・ルールセットの問題（ファイル名テンプレートに版トークンがない場合を含む）なら `3`、
 競合なら `4`、内部エラーなら `5`。プレビュー時や処理を拒否した場合は書き込まない。
 
 ## Doctor

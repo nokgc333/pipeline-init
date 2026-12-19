@@ -2,11 +2,14 @@
 
 import ast
 import json
-import re
+import os
+import subprocess
+import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from string import Formatter
+from typing import cast
 
 import pytest
 from hypothesis import given
@@ -14,9 +17,10 @@ from hypothesis import strategies as st
 
 from pipeline_init.cli import main
 from pipeline_init.init import init_project
-from pipeline_init.messages import CATALOG, msg, render
+from pipeline_init.messages import CATALOG, Language, Msg, msg, render
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1] / "src" / "pipeline_init"
+MESSAGE_DETAIL_PASS_THROUGH: dict[tuple[str, str, str, str], str] = {}
 PASS_THROUGH = {
     ("config/project.py", "_parse_config", "str(error)"): "TOML parser detail only",
     ("config/project.py", "_read_config", "str(error)"): "Filesystem or decoding detail only",
@@ -34,6 +38,38 @@ PASS_THROUGH = {
     ("scan.py", "scan_project", "str(error)"): "Directory inspection OS detail only",
     ("schema_export.py", "export_schema", "str(error)"): "Schema output OS detail only",
 }
+
+
+def _stringifies_exception(value: ast.expr, exception_names: set[str]) -> bool:
+    if isinstance(value, ast.Call):
+        return (
+            isinstance(value.func, ast.Name)
+            and value.func.id == "str"
+            and any(isinstance(arg, ast.Name) and arg.id in exception_names for arg in value.args)
+        )
+    if isinstance(value, ast.JoinedStr):
+        return any(
+            isinstance(part, ast.Name) and part.id in exception_names for part in ast.walk(value)
+        )
+    return False
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("str(error)", True),
+        ("f'{error}'", True),
+        ("f'detail: {str(error)}'", True),
+        ("error.args[0]", False),
+        ("str(path)", False),
+        ("f'{path}'", False),
+        ("repr(error)", False),
+        ("'fixed reason'", False),
+    ],
+)
+def test_exception_stringification_guard(expression: str, expected: bool) -> None:
+    value = ast.parse(expression, mode="eval").body
+    assert _stringifies_exception(value, {"error"}) is expected
 
 
 def test_error_reasons_use_message_catalog() -> None:
@@ -66,6 +102,7 @@ def test_error_reasons_use_message_catalog() -> None:
         classes.update(derived)
     missing: list[str] = []
     allowed: set[tuple[str, str, str]] = set()
+    allowed_details: set[tuple[str, str, str, str]] = set()
     for filename, tree in trees.items():
         constants = {
             target.id: node.value
@@ -79,6 +116,24 @@ def test_error_reasons_use_message_catalog() -> None:
             if not isinstance(node, ast.Call):
                 continue
             name = node.func.id if isinstance(node.func, ast.Name) else ""
+            if name == "msg":
+                exception_names = {
+                    parent.name
+                    for parent in ast.walk(tree)
+                    if isinstance(parent, ast.ExceptHandler) and parent.name
+                }
+                for keyword in node.keywords:
+                    value = keyword.value
+                    if not _stringifies_exception(value, exception_names):
+                        continue
+                    ancestor: ast.AST = node
+                    while ancestor in parents and not isinstance(ancestor, ast.FunctionDef):
+                        ancestor = parents[ancestor]
+                    assert isinstance(ancestor, ast.FunctionDef)
+                    detail_site = (filename, ancestor.name, keyword.arg or "", ast.unparse(value))
+                    assert detail_site in MESSAGE_DETAIL_PASS_THROUGH, detail_site
+                    assert MESSAGE_DETAIL_PASS_THROUGH[detail_site]
+                    allowed_details.add(detail_site)
             if name not in classes:
                 continue
             reason = next((item.value for item in node.keywords if item.arg == "reason"), None)
@@ -103,6 +158,7 @@ def test_error_reasons_use_message_catalog() -> None:
                     and reason.func.id == "msg"
                 ):
                     missing.append(f"{filename}:{node.lineno} {function}: {ast.unparse(reason)}")
+    assert allowed_details == set(MESSAGE_DETAIL_PASS_THROUGH)
     assert allowed == set(PASS_THROUGH), "remove stale pass-through exceptions"
     assert not missing, "Error reasons need msg(...):\n" + "\n".join(missing)
 
@@ -380,6 +436,70 @@ CASES = [
 ]
 
 
+JAPANESE_REASONS = {
+    "pipeline-table": msg("config.expected_table"),
+    "schema-format": msg("config.schema_version"),
+    "schema-major": msg("config.unsupported_major", version="2.0", value=1),
+    "project-name": msg("config.nonempty_string"),
+    "project-version": msg("config.semantic_version"),
+    "ruleset-file": msg("config.nonempty_string"),
+    "dcc-table": msg("config.expected_boolean"),
+    "tool-table": msg("config.expected_table"),
+    "ruleset-name": msg("ruleset.expected_string"),
+    "ruleset-version": msg("ruleset.semantic_version"),
+    "token-kind": msg("ruleset.invalid_kind", value="'bad'"),
+    "token-key": msg("ruleset.unknown_key"),
+    "token-pattern-type": msg("ruleset.expected_string"),
+    "token-regex": msg(
+        "ruleset.token_error",
+        detail=msg(
+            "tokens.invalid_token_pattern",
+            name="asset",
+            detail="unterminated character set at position 0",
+        ),
+    ),
+    "token-values": msg("ruleset.array_strings"),
+    "token-width": msg("ruleset.integer"),
+    "token-overflow": msg("ruleset.overflow_policy"),
+    "unknown-token": msg(
+        "ruleset.template_error", detail=msg("names.undefined_token", name="unknown")
+    ),
+    "unclosed-template": msg(
+        "ruleset.template_error",
+        detail=msg(
+            "template.error",
+            source=repr("{asset_v{version}.{ext}"),
+            column=1,
+            reason=msg("template.invalid_field"),
+        ),
+    ),
+    "empty-template": msg(
+        "ruleset.template_error",
+        detail=msg("template.error", source="''", column=1, reason=msg("template.empty_template")),
+    ),
+    "template-type": msg("ruleset.expected_string"),
+    "layout-type": msg("ruleset.array_strings"),
+    "layout-key": msg("ruleset.unknown_key"),
+    "duplicate-folder": msg("ruleset.duplicate_folder", folder="'a'"),
+    "unsafe-folder": msg(
+        "ruleset.folder_reason", folder="'../a'", reason=msg("tokens.relative_path")
+    ),
+    "placement-empty": msg("ruleset.nonempty_extensions"),
+    "placement-duplicate": msg("ruleset.duplicate_extension"),
+    "exception-key": msg("exceptions_config.unknown_key"),
+    "exception-table": msg("exceptions_config.array_tables"),
+    "exception-path-type": msg("exceptions_config.expected_string"),
+    "exception-glob": msg("exceptions_config.invalid_reason", reason=msg("ruleset.empty_pattern")),
+    "exception-rule": msg("exceptions_config.unknown_rule"),
+    "baseline-object": msg("baseline_config.object"),
+    "baseline-format": msg("baseline_config.baseline_format", format="'pipeline-baseline'"),
+    "baseline-version": msg("baseline_config.baseline_version"),
+    "baseline-findings": msg("baseline_config.list_objects"),
+    "baseline-rule": msg("baseline_config.not_baselinable"),
+    "baseline-path": msg("baseline_config.relative_posix"),
+}
+
+
 def _prepare(root: Path, case: ErrorCase) -> list[str]:
     init_project(root, "sample", "generic", [])
     (root / "pipeline.toml").write_text(CONFIG, encoding="utf-8")
@@ -424,8 +544,10 @@ def test_real_error_language(
         assert outputs[0] == ("", expected)
         assert outputs[1][0] == ""
         assert outputs[1][1].startswith(f"error: {source}: {case.location}: ")
-        reason = outputs[1][1].removeprefix(f"error: {source}: {case.location}: ")
-        assert re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", reason), reason
+        expected_reason = JAPANESE_REASONS[case.name]
+        assert outputs[1][1] == (
+            f"error: {source}: {case.location}: {render(expected_reason, 'ja')}\n"
+        )
 
 
 @pytest.mark.parametrize("key", sorted(CATALOG))
@@ -536,7 +658,18 @@ def test_operation_error_language(
         assert outputs[0][0] == outputs[1][0] == ""
         prefix = f"error: {source}: {location}: "
         assert outputs[1][1].startswith(prefix)
-        assert re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", outputs[1][1].removeprefix(prefix))
+        reasons = {
+            "unknown-adapter": msg("registry.unknown_adapter", value="unknown"),
+            "init-conflict": msg("init.exists"),
+            "bump-overflow": msg("bump.name_error", reason=msg("bump.overflow")),
+            "bump-name": msg(
+                "bump.name_error",
+                reason=msg(
+                    "names.name_mismatch", name="'bad.png'", source="'{asset}_v{version}.{ext}'"
+                ),
+            ),
+        }
+        assert outputs[1][1] == prefix + render(reasons[case], "ja") + "\n"
 
 
 @pytest.mark.parametrize("output_format", ["human", "json"])
@@ -584,8 +717,7 @@ def test_check_name_mismatch_reason_is_nested_message(
         )
         line = outputs[1][0].splitlines()[0]
         assert "PI-N001" in line and "Tree_v1.png" in line
-        nested = line.rsplit(": ", 1)[-1]
-        assert re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", nested), nested
+        assert line == f"{path}: PI-N001 {render(findings[0].message, 'ja')}"
         assert "does not match" not in line
 
 
@@ -645,3 +777,97 @@ def test_baseline_path_os_detail_stays_untranslated(
     assert caught.value.reason == "realpath unavailable"
     assert not isinstance(caught.value.reason, Msg)
     assert render(caught.value.reason, "ja") == "realpath unavailable"
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected", "misleading"),
+    [
+        (
+            msg(
+                "ruleset.template_error",
+                detail=msg(
+                    "template.error",
+                    source="'CON'",
+                    column=1,
+                    reason=msg("template.invalid_reason", reason=msg("tokens.reserved_windows")),
+                ),
+            ),
+            "テンプレート: 'CON': 列 1: テンプレートが無効: Windows の予約名",
+            "テンプレートが無効",
+        ),
+        (
+            msg("bump.name_error", reason=msg("bump.overflow")),
+            "版の繰り上げ不可: 版番号が上限を超過",
+            "名前が無効",
+        ),
+        (
+            msg(
+                "bump.name_error",
+                reason=msg(
+                    "bump.invalid_reason", reason=msg("tokens.path_length", max_path_bytes=4096)
+                ),
+            ),
+            "版の繰り上げ不可: 作成先: パスが 4096 バイトを超過",
+            "無効なパス",
+        ),
+    ],
+)
+def test_japanese_nested_labels(reason: Msg, expected: str, misleading: str) -> None:
+    assert render(reason, "ja") == expected
+    assert render(reason, "ja").count(misleading) <= (
+        1 if misleading == "テンプレートが無効" else 0
+    )
+
+
+@pytest.mark.parametrize("language", ["en", "ja"])
+@pytest.mark.parametrize("output_format", ["human", "json"])
+def test_schema_minor_warning_language(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    language: str,
+    output_format: str,
+) -> None:
+    from pipeline_init.config.project import ConfigWarning, load_config
+
+    init_project(tmp_path, "sample", "generic", [])
+    path = tmp_path / "pipeline.toml"
+    path.write_text(path.read_text(encoding="utf-8").replace('"1.0"', '"1.5"'), encoding="utf-8")
+    expected = f"{path}: newer minor version 1.5; unknown fields are ignored"
+    with pytest.warns(ConfigWarning) as caught:
+        load_config(path)
+    warning = caught[0].message
+    assert isinstance(warning, ConfigWarning)
+    assert warning.args[0] == expected
+    assert isinstance(warning.args[0], Msg)
+    assert str(warning) == expected
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PIPELINE_INIT_LANG", language)
+    assert main(["--format", output_format, "doctor"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    if output_format == "json":
+        assert json.loads(captured.out)["result"]["problems"][0]["message"] == expected
+    else:
+        reason = msg("config.newer_minor", source=path, version="1.5")
+        assert captured.out == (
+            "warning: project: pipeline.schema_version: "
+            + render(reason, cast(Language, language))
+            + "\n"
+            + render(msg("doctor.summary", errors=0, warnings=1), cast(Language, language))
+            + "\n"
+        )
+    with pytest.warns(ConfigWarning) as check_warnings:
+        assert main(["check", "assets/tree_v001.png"]) == 0
+    assert str(check_warnings[0].message) == expected
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", "pipeline_init", "check", "assets/tree_v001.png"],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONWARNINGS": "always"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert f"ConfigWarning: {expected}\n" in result.stderr
+    assert "新しいマイナー版" not in result.stderr

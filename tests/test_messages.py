@@ -31,6 +31,8 @@ def test_catalog_integrity() -> None:
         if key != "check.join":
             assert any(ord(char) > 127 for char in templates["ja"]), key
         assert "ディレクトリ" not in templates["ja"], key
+        assert "規則セット" not in templates["ja"], key
+        assert "セマンティックバージョン" not in templates["ja"], key
 
 
 def test_messages_are_english_strings() -> None:
