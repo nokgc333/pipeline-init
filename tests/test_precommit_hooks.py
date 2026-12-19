@@ -36,7 +36,8 @@ def test_hook_ids() -> None:
                 "name": "pipeline-init check",
                 "language": "python",
                 "entry": "pipeline-init check",
-                "types": "[file]",
+                "types_or": "[file, symlink]",
+                "minimum_pre_commit_version": "3.2.0",
                 "pass_filenames": "true",
                 "stages": "[pre-commit]",
             },
@@ -49,6 +50,7 @@ def test_hook_ids() -> None:
                 "pass_filenames": "false",
                 "always_run": "true",
                 "stages": "[manual]",
+                "minimum_pre_commit_version": "3.2.0",
             },
         ),
     ],
@@ -61,6 +63,7 @@ def test_hook_fields(hook: str, fields: dict[str, str]) -> None:
     if hook == "pipeline-init-check":
         assert actual.get("description") not in {None, "", "|", ">", "|-", ">-"}
     assert "--stdin" not in actual["entry"]
+    assert "types" not in actual
 
 
 @pytest.mark.parametrize("readme", ["README.md", "README.ja.md"])
@@ -77,6 +80,11 @@ def test_integration_documentation(readme: str) -> None:
         "git commit --no-verify",
         "pre-commit uninstall",
         "NFR-001",
+        "3.2.0",
+        "language_version",
+        "git+https://github.com/nokgc333/pipeline-init@<tag>",
+        '--p4 "p4 -p %serverport% -u svc_pipeline"',
+        "--timeout",
         "examples/github-actions/pipeline-init.yml",
         "examples/perforce/submit_trigger.py",
         "--changelist %changelist%",

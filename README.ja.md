@@ -87,9 +87,10 @@ pipeline-init check assets/props/Tree_Model_v3.blend
   suggestion: assets/props/tree_model_v003.blend
 ```
 
-コミット前の検査では、プロジェクト内のGitリポジトリのルートから実行する:
+コミット前の検査では、プロジェクト内のGitリポジトリのルートから Bash で実行する:
 
 ```sh
+set -o pipefail
 git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -z
 ```
 
@@ -97,7 +98,9 @@ git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -
 
 ### pre-commit
 
-pre-commit を別途インストールし、Git リポジトリに `.pre-commit-config.yaml` を追加する。
+pre-commit 3.2.0 以上を別途インストールし、Git リポジトリに `.pre-commit-config.yaml` を追加する。
+フック環境には Python 3.11 以上が必要。必要に応じて利用側の設定で、
+各フックに `language_version: python3.11` を指定する。
 `v0.1.0` は公開済みタグに置き換えるための仮値であり、公開の有無を示さない。
 
 ```yaml
@@ -114,7 +117,7 @@ pre-commit install
 pre-commit run --hook-stage manual
 ```
 
-通常フックは、ステージ済みの存在するファイルを Git ルート相対の引数として受け取る。
+通常フックは、ステージ済みの存在するファイルとシンボリックリンクを Git ルート相対の引数として受け取る。
 標準入力は使わない。手動フックはファイル名の引数なしでプロジェクト全体を検査する。
 実行時の cwd は Git ルートなので、`pipeline.toml` はそこか上位に必要。
 独自ルールセットも参照可能にする。Git ルートの下にあるプロジェクトは発見できない。
@@ -133,14 +136,18 @@ Git ルートから上位に設定を発見できる構成にする。
 checkout と setup-uv は既存 CI と同じ SHA・版コメントに固定してあり、更新時も固定を保つ。
 PR ジョブは全履歴を取得し、`github.base_ref` を `env` の `BASE_REF` に渡す。
 シェルのスクリプトへ式を直接埋め込まない。毎週・手動のジョブは全件を検査する。
-次の同等コマンドでは `BASE_REF` に PR の取り込み先ブランチ名を設定する。
+次の同等コマンドは Bash で実行し、`BASE_REF` に PR の取り込み先ブランチ名を設定する。
+`pipefail` により diff の失敗も検査を止める。
 
 ```sh
+set -o pipefail
 git diff --name-only -z --diff-filter=d "origin/${BASE_REF}...HEAD" | \
   uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --stdin -z
 uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --all
 ```
 
+タグを指定しない Git URL は既定ブランチを追従する。公開済みタグが利用可能になったら、
+`git+https://github.com/nokgc333/pipeline-init@<tag>` に固定する。
 初回の PyPI 公開後は Git からの導入部分を `uvx pipeline-init` に置き換える。
 変更ファイルのテストは一時 Git リポジトリの diff を
 `python -B -m pipeline_init check --stdin -z` に渡す。
@@ -166,6 +173,10 @@ pipeline-init change-submit //depot/game/...
 `p4 -G describe -s <changelist>` の全 marshal レコードを読み、
 `delete`・`move/delete`・`purge`・`archive` を除外する。
 `//depot/game/` のパス要素単位の接頭辞だけを採用し、`//depot/game2/` は採用しない。
+ルートは `//` で始める。末尾の `/` と `...` は省略可能。
+照合は大文字・小文字を区別する。区別しないサーバーでも、サーバーが保存する表記に合わせる。
+depot パスの `%40`・`%23`・`%2A`・`%25` だけを1回復号してから照合し、相対パスを作る
+（`%2540` は `%40` になる）。
 接頭辞を除いた `/` 区切りの相対パスを NUL 区切りで
 `pipeline-init check --stdin -z` に渡し、プロジェクトディレクトリを cwd とする。
 名前に改行があっても1件として保持する。NUL は depot のファイル名に含められない。
@@ -175,9 +186,17 @@ pipeline-init change-submit //depot/game/...
 その形式で引用する。後者には例えば
 `uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init` を指定できる。
 シェルを使わず引数リストで起動する。
-対象なし・検査の終了 `0` は送信を許可し、終了 `1` は標準出力へ結果を表示して拒否する。
+接続引数は `--p4 "p4 -p %serverport% -u svc_pipeline"` のように渡せる。
+`%serverport%` はトリガーテーブルの変数。この例は実サーバーでは未検証。
+`--timeout SECONDS` は各子プロセスに適用する正の有限秒数で、既定値は `60`。
+タイムアウト時は送信を拒否する。検査側は環境変数を継承し、`PYTHONUTF8=1` を設定する。
+ファイルなし・無視する操作だけ・検査の終了 `0` は送信を許可する。
+無視しないファイルがあり、ルートに1件も一致しない場合は、ルートの設定不備として拒否する。
+終了 `1` は標準出力へ結果を表示して拒否する。
 その他の終了値・コマンド不在・p4 失敗・marshal 不正も、
 `pipeline-init trigger:` で始まる1行の診断を出して拒否する。
+describe のエラーレコードは data を1行にして200文字まで表示し、
+p4 の終了値が非ゼロなら標準エラー出力の先頭行がある場合に表示する。
 NFR-001 の緊急復旧では、管理者が CLI 修復までトリガー行を削除する。
 
 テストは `python -B` で偽 p4 を起動し、実際の `marshal.dumps` 出力を使う。

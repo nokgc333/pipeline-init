@@ -2,14 +2,16 @@
   name: pipeline-init check
   description: Check staged file names against the discovered project ruleset.
   language: python
+  minimum_pre_commit_version: '3.2.0'
   entry: pipeline-init check
-  types: [file]
+  types_or: [file, symlink]
   pass_filenames: true
   stages: [pre-commit]
 - id: pipeline-init-check-all
   name: pipeline-init check all
   description: Check all project file names on demand.
   language: python
+  minimum_pre_commit_version: '3.2.0'
   entry: pipeline-init check --all
   pass_filenames: false
   always_run: true

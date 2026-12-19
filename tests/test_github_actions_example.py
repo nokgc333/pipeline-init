@@ -2,6 +2,8 @@
 
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -64,6 +66,7 @@ def test_workflow_commands_and_safe_base_ref() -> None:
     naming = _job(text, "naming")
     env = re.search(r"(?m)^\s+([A-Z_]+):\s*\$\{\{ github.base_ref \}\}\s*$", naming)
     assert env is not None
+    assert re.search(r"(?m)^        shell: bash$", naming)
     assert "env:" in naming
     script = naming.replace(env[0], "")
     assert "${{ github.base_ref }}" not in script
@@ -82,6 +85,7 @@ def test_workflow_commands_and_safe_base_ref() -> None:
 def test_documented_workflow_commands(readme: str) -> None:
     """Keep both full and changed-file shell commands identical to the README examples."""
     documented = (ROOT / readme).read_text(encoding="utf-8")
+    assert re.search(r"(?m)^set -o pipefail$", documented)
     workflow = _workflow()
     for text in (documented, workflow):
         normalized = re.sub(r"\s+", " ", re.sub(r"\\\s*\n\s*", "", text))
@@ -147,3 +151,23 @@ def test_changed_files_pipeline(tmp_path: Path, path: str, expected: int) -> Non
     assert result.returncode == expected, result.stdout + result.stderr
     assert b"deleted-bad.txt" not in result.stdout + result.stderr
     assert (b"No problems found" if expected == 0 else path.encode()) in result.stdout
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is unavailable")
+def test_bad_base_ref_pipeline_fails_closed(tmp_path: Path) -> None:
+    """A bad Git base must block; without pipefail the empty checker input exits zero."""
+    root = tmp_path / "project"
+    init_project(root, "vcs-test", "generic", [])
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    initialized = subprocess.run(
+        ["git", "init"], cwd=root, env=env, capture_output=True, check=False
+    )
+    assert initialized.returncode == 0, initialized.stderr
+    checker = shlex.join([sys.executable, "-B", "-m", "pipeline_init", "check", "--stdin", "-z"])
+    script = f"git diff --name-only -z --diff-filter=d missing-base...HEAD | {checker}"
+    for flags, fails in [(["-e"], False), (["-e", "-o", "pipefail"], True)]:
+        result = subprocess.run(
+            ["bash", *flags, "-c", script], cwd=root, env=env, capture_output=True, check=False
+        )
+        assert b"missing-base" in result.stderr
+        assert (result.returncode != 0) is fails, result.stdout + result.stderr

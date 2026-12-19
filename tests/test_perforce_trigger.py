@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import marshal
+import os
 import runpy
 import shlex
 import subprocess
@@ -66,6 +67,7 @@ class TriggerCase:
         *records: dict[str | bytes, str | bytes],
         raw: bytes | None = None,
         code: int = 0,
+        error: str = "p4 diagnostic\n",
     ) -> None:
         """Write actual marshal records and record p4 arguments independently."""
         payload = raw if raw is not None else b"".join(marshal.dumps(item) for item in records)
@@ -74,7 +76,7 @@ class TriggerCase:
             f"pathlib.Path({str(self.p4_log)!r}).write_text(\n"
             "    json.dumps(sys.argv[1:]), encoding='utf-8')\n"
             f"sys.stdout.buffer.write({payload!r})\n"
-            "sys.stderr.write('p4 diagnostic\\n')\n"
+            f"sys.stderr.write({error!r})\n"
             f"raise SystemExit({code})\n",
             encoding="utf-8",
         )
@@ -84,7 +86,9 @@ class TriggerCase:
         self.checker.write_text(
             "import json, os, pathlib, sys\n"
             "record = {'args': sys.argv[1:], 'cwd': os.getcwd(),\n"
-            "          'input': sys.stdin.buffer.read().decode('utf-8')}\n"
+            "          'input': sys.stdin.buffer.read().decode('utf-8'),\n"
+            "          'env': {key: os.environ.get(key) for key in\n"
+            "                  ('PYTHONUTF8', 'PIPELINE_TRIGGER_TEST')}}\n"
             f"pathlib.Path({str(self.checker_log)!r}).write_text(\n"
             "    json.dumps(record), encoding='utf-8')\n"
             f"sys.stdout.write({output!r})\n"
@@ -173,11 +177,15 @@ def test_deleted_actions_are_not_checked(case: TriggerCase, action: str) -> None
 
 
 @pytest.mark.parametrize("path", [None, "//depot/game2/assets/bad.txt", "//other/game/bad.txt"])
-def test_nothing_under_depot_root(case: TriggerCase, path: str | None) -> None:
-    """Do not run a checker when no depot paths match the component prefix."""
+def test_nothing_under_depot_root(
+    case: TriggerCase, path: str | None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Allow empty changes but block surviving files outside a misconfigured root."""
     case.configure_p4(_record() if path is None else _record((path, "add")))
     case.checker.unlink()
-    assert _main(case.argv()) == 0
+    assert _main(case.argv()) == (0 if path is None else 1)
+    if path is not None:
+        _diagnostic(capsys, "depot root", "matches none of the submitted files")
     assert not case.checker_log.exists()
 
 
@@ -194,21 +202,13 @@ def test_mixed_actions_and_prefix_boundary(case: TriggerCase) -> None:
     assert case.checked()["input"] == "assets/tree_v001.png\0"
 
 
-def test_root_without_trailing_slash(case: TriggerCase, capsys: pytest.CaptureFixture[str]) -> None:
-    """Either normalize the root or reject it clearly before checking any names."""
-    case.configure_p4(
-        _record(
-            ("//depot/game2/assets/bad.txt", "add"),
-            ("//depot/game/assets/tree_v001.png", "add"),
-        )
-    )
-    code = _main(case.argv("//depot/game"))
-    if code == 0:
-        assert case.checked()["input"] == "assets/tree_v001.png\0"
-    else:
-        assert code == 1
-        assert not case.checker_log.exists()
-        _diagnostic(capsys, "root")
+@pytest.mark.parametrize(
+    "root", ["//depot/game", "//depot/game/", "//depot/game/...", "//depot/game..."]
+)
+def test_depot_root_normalization(case: TriggerCase, root: str) -> None:
+    """Accept an optional trailing slash and the trigger-table ellipsis."""
+    assert _main(case.argv(root)) == 0
+    assert case.checked()["input"] == "assets/tree_v001.png\0"
 
 
 @pytest.mark.parametrize("name", ["tree with space_v001.png", "tree\npart_v001.png", "木_v001.png"])
@@ -272,7 +272,7 @@ def test_failing_p4_blocks(case: TriggerCase, capsys: pytest.CaptureFixture[str]
     case.configure_p4(_record(("//depot/game/assets/tree_v001.png", "add")), code=1)
     assert _main(case.argv()) == 1
     assert not case.checker_log.exists()
-    _diagnostic(capsys, "p4")
+    _diagnostic(capsys, "p4", "p4 diagnostic")
 
 
 @pytest.mark.parametrize(
@@ -295,7 +295,7 @@ def test_p4_error_record_blocks(case: TriggerCase, capsys: pytest.CaptureFixture
     case.configure_p4({b"code": b"error", b"data": b"unknown change\nmore details\n"})
     assert _main(case.argv()) == 1
     assert not case.checker_log.exists()
-    _diagnostic(capsys, "p4")
+    _diagnostic(capsys, "p4", "unknown change more details")
 
 
 @pytest.mark.parametrize("command", ["p4", "pipeline-init"])
@@ -444,3 +444,153 @@ def test_script_success_entrypoint(case: TriggerCase, monkeypatch: pytest.Monkey
     with pytest.raises(SystemExit) as error:
         runpy.run_path(str(SCRIPT), run_name="__main__")
     assert error.value.code == 0
+
+
+@pytest.mark.parametrize("root", ["depot/game", "/depot/game", "", "game"])
+def test_invalid_depot_root(
+    case: TriggerCase, root: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Reject roots without the depot prefix before invoking commands."""
+    with pytest.raises(SystemExit) as error:
+        _main(case.argv(root))
+    assert error.value.code == 2
+    assert "--depot-root" in capsys.readouterr().err
+    assert not case.p4_log.exists()
+
+
+def test_case_sensitive_depot_root(case: TriggerCase, capsys: pytest.CaptureFixture[str]) -> None:
+    """Require the configured root to use the server's stored case."""
+    assert _main(case.argv("//depot/Game/")) == 1
+    _diagnostic(capsys, "depot root", "matches none of the submitted files")
+
+
+@pytest.mark.parametrize("action", ["delete", "move/delete", "purge", "archive"])
+def test_ignored_files_outside_root(case: TriggerCase, action: str) -> None:
+    """Ignored files outside the root do not imply a misconfigured root."""
+    case.configure_p4(_record(("//other/game/bad.txt", action)))
+    assert _main(case.argv()) == 0
+    assert not case.checker_log.exists()
+
+
+@pytest.mark.parametrize(
+    ("encoded", "decoded"),
+    [
+        ("%40", "@"),
+        ("%23", "#"),
+        ("%2A", "*"),
+        ("%2a", "*"),
+        ("%25", "%"),
+        ("%2540", "%40"),
+        ("%", "%"),
+        ("%41", "%41"),
+    ],
+)
+def test_depot_path_escapes(case: TriggerCase, encoded: str, decoded: str) -> None:
+    """Decode only the four Perforce escapes once and preserve other percent text."""
+    case.configure_p4(_record((f"//depot/game/assets/tree{encoded}_v001.png", "add")))
+    assert _main(case.argv()) == 0
+    assert case.checked()["input"] == f"assets/tree{decoded}_v001.png\0"
+
+
+def test_encoded_root_component(case: TriggerCase) -> None:
+    """Decode depot paths before comparing the configured literal root."""
+    case.configure_p4(_record(("//depot/ga%40me/assets/tree_v001.png", "add")))
+    assert _main(case.argv("//depot/ga@me/")) == 0
+    assert case.checked()["input"] == "assets/tree_v001.png\0"
+
+
+def test_error_record_detail_is_bounded(
+    case: TriggerCase, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Flatten and truncate p4 error data to 200 characters."""
+    detail = "unknown change\n" + "x" * 220
+    case.configure_p4({"code": "error", "data": detail})
+    assert _main(case.argv()) == 1
+    output = capsys.readouterr().out
+    assert " ".join(detail.splitlines())[:200] in output
+    assert "x" * 201 not in output
+    assert len(output.splitlines()) == 1
+
+
+@pytest.mark.parametrize("stderr", ["connection refused\nprivate second line\n", ""])
+def test_p4_stderr_first_line(
+    case: TriggerCase, stderr: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Include the first stderr line on a failed p4 call without extra lines."""
+    case.configure_p4(code=1, error=stderr)
+    assert _main(case.argv()) == 1
+    output = capsys.readouterr().out
+    assert "exited 1" in output
+    assert "private second line" not in output
+    if stderr:
+        assert "connection refused" in output
+    assert len(output.splitlines()) == 1
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "invalid"])
+def test_invalid_timeout(case: TriggerCase, value: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """A timeout must be a finite positive number and fail as an argparse error."""
+    with pytest.raises(SystemExit) as error:
+        _main([*case.argv(), "--timeout", value])
+    assert error.value.code == 2
+    assert "--timeout" in capsys.readouterr().err
+    assert not case.p4_log.exists()
+
+
+@pytest.mark.parametrize("timeout", [None, 0.25])
+def test_timeout_applies_to_both_commands(
+    case: TriggerCase, timeout: float | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Forward the default or configured timeout to both subprocess calls."""
+    calls: list[object] = []
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        calls.append(kwargs.get("timeout"))
+        return subprocess.CompletedProcess(
+            argv,
+            0,
+            stdout=marshal.dumps(_record(("//depot/game/assets/tree_v001.png", "add"))),
+            stderr=b"",
+        )
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = case.argv() if timeout is None else [*case.argv(), "--timeout", str(timeout)]
+    assert _main(args) == 0
+    assert calls == [60.0 if timeout is None else timeout] * 2
+
+
+@pytest.mark.parametrize("command", ["p4", "pipeline-init"])
+def test_timeout_blocks(
+    case: TriggerCase,
+    command: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Timeouts from either subprocess block with one prefixed diagnostic."""
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        if str(case.p4 if command == "p4" else case.checker) in argv:
+            raise subprocess.TimeoutExpired(argv, 0.25)
+        return subprocess.CompletedProcess(
+            argv,
+            0,
+            stdout=marshal.dumps(_record(("//depot/game/assets/tree_v001.png", "add"))),
+            stderr=b"",
+        )
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert _main([*case.argv(), "--timeout", "0.25"]) == 1
+    _diagnostic(capsys, command, "timed out")
+
+
+def test_checker_utf8_environment(case: TriggerCase, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Override UTF-8 mode while retaining the inherited subprocess environment."""
+    monkeypatch.setenv("PYTHONUTF8", "0")
+    monkeypatch.setenv("PIPELINE_TRIGGER_TEST", "inherited")
+    case.configure_p4(_record(("//depot/game/assets/木_v001.png", "add")))
+    assert _main(case.argv()) == 0
+    env = case.checked()["env"]
+    assert isinstance(env, dict)
+    assert env["PYTHONUTF8"] == "1"
+    assert env["PIPELINE_TRIGGER_TEST"] == os.environ["PIPELINE_TRIGGER_TEST"]
+    assert case.checked()["input"] == "assets/木_v001.png\0"

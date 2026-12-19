@@ -87,9 +87,10 @@ pipeline-init check assets/props/Tree_Model_v3.blend
   suggestion: assets/props/tree_model_v003.blend
 ```
 
-For a pre-commit check, run from the Git repository root inside the project:
+For a pre-commit check, run in Bash from the Git repository root inside the project:
 
 ```sh
+set -o pipefail
 git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -z
 ```
 
@@ -97,7 +98,9 @@ git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -
 
 ### pre-commit
 
-Install pre-commit separately and add this `.pre-commit-config.yaml` to your Git repository.
+Install pre-commit 3.2.0 or newer separately and add this `.pre-commit-config.yaml` to your Git repository.
+The hook environment requires Python 3.11+; set `language_version: python3.11` on each hook
+in your configuration if needed.
 Replace `v0.1.0` with a released tag; it is a placeholder, not an available release claim.
 
 ```yaml
@@ -114,7 +117,7 @@ pre-commit install
 pre-commit run --hook-stage manual
 ```
 
-The staged hook receives existing staged files as arguments, relative to the Git root;
+The staged hook receives existing staged files and symlinks as arguments, relative to the Git root;
 it does not read stdin. The manual hook scans the whole project without filename arguments.
 Both run with the Git root as cwd. `pipeline.toml` must be at that root or reachable upward
 from it, with any custom ruleset available there. A project nested below the Git root
@@ -135,14 +138,18 @@ Checkout and setup-uv use the same pinned SHAs and version comments as our CI;
 keep the actions pinned when updating them.
 The PR job fetches full history and passes `github.base_ref` through `BASE_REF` in `env`,
 never through script interpolation. The weekly and manual jobs scan all files.
-The equivalent commands below require `BASE_REF` to name the PR's base branch:
+The equivalent Bash commands below require `BASE_REF` to name the PR's base branch.
+`pipefail` makes a failed diff block the check:
 
 ```sh
+set -o pipefail
 git diff --name-only -z --diff-filter=d "origin/${BASE_REF}...HEAD" | \
   uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --stdin -z
 uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init check --all
 ```
 
+The unpinned Git URL tracks the default branch. Once a released tag is available, pin the
+install to `git+https://github.com/nokgc333/pipeline-init@<tag>`.
 After the first PyPI release, replace the Git install prefix with `uvx pipeline-init`.
 The changed-files test uses a temporary Git repository and pipes the diff into
 `python -B -m pipeline_init check --stdin -z`: valid names exit `0`, invalid names exit `1`,
@@ -167,6 +174,10 @@ and any custom ruleset. Only names are checked; depot files need not exist local
 The trigger runs `p4 -G describe -s <changelist>` and reads all marshal records.
 It ignores `delete`, `move/delete`, `purge`, and `archive`, and accepts only paths
 under the `//depot/game/` component prefix, excluding `//depot/game2/`.
+The root must start with `//`; a trailing `/` and a trailing `...` are optional.
+Matching is case-sensitive: on case-insensitive servers, spell the root as the server stores it.
+It decodes only `%40`, `%23`, `%2A`, and `%25` in depot paths, once, before matching
+and building relative paths (`%2540` becomes `%40`).
 It strips that prefix and sends `/`-separated relative paths with NUL delimiters to
 `pipeline-init check --stdin -z` with the project directory as cwd.
 Embedded newlines remain part of one name; NUL cannot occur in depot filenames.
@@ -175,10 +186,18 @@ Embedded newlines remain part of one name; NUL cannot occur in depot filenames.
 Both accept command strings split using POSIX `shlex` quoting, including on Windows;
 quote executable paths with spaces accordingly. For example, the latter accepts
 `uvx --from git+https://github.com/nokgc333/pipeline-init pipeline-init`.
-Commands run as argument lists without a shell.
-No matching files or checker exit `0` allows submission. Checker exit `1` shows its output
+Commands run as argument lists without a shell. Connection arguments can be passed through
+`--p4 "p4 -p %serverport% -u svc_pipeline"`; `%serverport%` is a trigger-table variable.
+This is an example and has not been verified on a real server.
+`--timeout SECONDS` accepts a positive finite number (default `60`) for each subprocess.
+Timeouts block submission. The checker inherits the environment with `PYTHONUTF8=1`.
+An empty change, only ignored actions, or checker exit `0` allows submission.
+If surviving files exist but none matches the depot root, submission is blocked as a
+misconfigured root. Checker exit `1` shows its output
 on stdout and blocks submission. Other checker exits, missing commands, failed p4 calls,
 and invalid marshal output block with one `pipeline-init trigger:` diagnostic line.
+Describe error records include their data flattened and truncated to 200 characters;
+a nonzero p4 exit includes its first stderr line when present.
 For NFR-001 emergency recovery, admins remove the trigger line until the CLI is repaired.
 
 Tests invoke a fake p4 through `python -B`, producing real `marshal.dumps` output,
