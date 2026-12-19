@@ -103,6 +103,16 @@ def _compile_exclude(pattern: str, *, anchored: bool = False) -> _Glob:
 
 def _segment_matches(pattern: str, text: str) -> bool:
     """Match a slash-free segment iteratively, remembering only the most recent star."""
+    if "?" not in pattern:
+        # Common shapes (a literal, or one star) need no scan.
+        stars = pattern.count("*")
+        if stars == 0:
+            return pattern == text
+        if stars == 1:
+            head, _, tail = pattern.partition("*")
+            return (
+                len(text) >= len(head) + len(tail) and text.startswith(head) and text.endswith(tail)
+            )
     pattern_index = 0
     text_index = 0
     star_index = -1
