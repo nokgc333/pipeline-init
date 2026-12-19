@@ -475,7 +475,7 @@ def test_ascii_stderr_localized_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """Preserve the error exit even when Japanese diagnostics cannot be encoded."""
     messages = import_module("pipeline_init.messages")
     buffer = io.BytesIO()
-    stream = io.TextIOWrapper(buffer, encoding="ascii")
+    stream = io.TextIOWrapper(buffer, encoding="ascii", newline="\n")
 
     def broken() -> CommandResult:
         raise PipelineInitError("source", "location", messages.msg("doctor.no_problems"))
