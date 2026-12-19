@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1] / "src"
-CORE = {"config", "frozen", "errors", "rollback", "schemas", "output"}
+CORE = {"config", "frozen", "errors", "rollback", "schemas", "output", "messages"}
 APPLICATION = {
     "init",
     "api",
