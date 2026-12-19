@@ -16,6 +16,7 @@ from pipeline_init.config.project import (
     load_config,
 )
 from pipeline_init.config.rulesets import Ruleset, RulesetError, resolve_project_ruleset
+from pipeline_init.messages import msg
 
 
 @dataclass(frozen=True)
@@ -30,7 +31,9 @@ class Project:
         if template not in self.ruleset.templates:
             names = ", ".join(self.ruleset.templates)
             raise RulesetError(
-                self.ruleset.name, f"templates.{template}", f"not defined; available: {names}"
+                self.ruleset.name,
+                f"templates.{template}",
+                msg("api.undefined_template", names=names),
             )
         return self.ruleset.templates[template]
 
@@ -50,7 +53,7 @@ class Project:
             return DccConfig(name, False, {})
         known = ", ".join(dict.fromkeys((*DCC_NAMES, *self.config.dcc)))
         raise ConfigError(
-            str(self.root / CONFIG_FILENAME), f"dcc.{name}", f"unknown DCC; known: {known}"
+            str(self.root / CONFIG_FILENAME), f"dcc.{name}", msg("api.unknown_dcc", known=known)
         )
 
 

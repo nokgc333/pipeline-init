@@ -8,6 +8,7 @@ from pipeline_init.config.tokens import (
     WINDOWS_FORBIDDEN_CHARACTERS,
     windows_segment_reason,
 )
+from pipeline_init.messages import msg
 
 
 @dataclass(frozen=True)
@@ -34,25 +35,27 @@ class Template:
 
 
 class TemplateError(ValueError):
+    """Describe an invalid template with its source and one-based column."""
+
     def __init__(self, source: str, column: int, reason: str) -> None:
         self.column = column
-        super().__init__(f"{source!r}: column {column}: {reason}")
+        super().__init__(msg("template.error", source=repr(source), column=column, reason=reason))
 
 
 def parse_template(source: str) -> Template:
     if not source:
-        raise TemplateError(source, 1, "empty template")
+        raise TemplateError(source, 1, msg("template.empty_template"))
     backslash: int = source.find("\\")
     if backslash != -1:
-        raise TemplateError(source, backslash + 1, "backslash in template; use /")
+        raise TemplateError(source, backslash + 1, msg("template.backslash_template"))
     if source.startswith("/"):
-        raise TemplateError(source, 1, "absolute path in template")
+        raise TemplateError(source, 1, msg("template.absolute_template"))
     column: int = 1
     for segment in source.split("/"):
         if not segment:
-            raise TemplateError(source, column, "empty path segment")
+            raise TemplateError(source, column, msg("template.empty_path_segment"))
         if segment in (".", ".."):
-            raise TemplateError(source, column, "relative path component")
+            raise TemplateError(source, column, msg("template.relative_component"))
         column += len(segment) + 1
 
     parts: list[Part] = []
@@ -61,29 +64,29 @@ def parse_template(source: str) -> Template:
     literal_start = 0
     while index < len(source):
         if source[index] == "}":
-            raise TemplateError(source, index + 1, "unmatched closing brace")
+            raise TemplateError(source, index + 1, msg("template.closing_brace"))
         if source[index] != "{":
             if source[index] in WINDOWS_FORBIDDEN_CHARACTERS:
                 raise TemplateError(
                     source,
                     index + 1,
-                    f"contains a character not allowed on Windows: {source[index]!r}",
+                    msg("template.windows_character", value=repr(source[index])),
                 )
             index += 1
             continue
 
         end = source.find("}", index + 1)
         if end == -1:
-            raise TemplateError(source, index + 1, "unclosed field")
+            raise TemplateError(source, index + 1, msg("template.unclosed_field"))
         name = source[index + 1 : end]
         if re.fullmatch(TOKEN_NAME_PATTERN, name) is None:
-            raise TemplateError(source, index + 1, "invalid field name")
+            raise TemplateError(source, index + 1, msg("template.invalid_field"))
         if literal_start < index:
             parts.append(Literal(source[literal_start:index]))
         elif parts and isinstance(parts[-1], Field):
-            raise TemplateError(source, index + 1, "adjacent fields")
+            raise TemplateError(source, index + 1, msg("template.adjacent_fields"))
         if name in names:
-            raise TemplateError(source, index + 1, "duplicate field")
+            raise TemplateError(source, index + 1, msg("template.duplicate_field"))
         parts.append(Field(name))
         names.add(name)
         index = end + 1
@@ -96,6 +99,6 @@ def parse_template(source: str) -> Template:
         if "{" not in segment:
             reason = windows_segment_reason(segment)
             if reason is not None:
-                raise TemplateError(source, column, reason)
+                raise TemplateError(source, column, msg("template.invalid_reason", reason=reason))
         column += len(segment) + 1
     return Template(source, tuple(parts))

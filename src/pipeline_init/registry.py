@@ -8,6 +8,7 @@ from typing import Protocol, cast
 
 from pipeline_init.config.tokens import unsafe_path_reason
 from pipeline_init.errors import AdapterError
+from pipeline_init.messages import msg
 
 ADAPTER_GROUP = "pipeline_init.adapters"
 BUILTIN_ADAPTERS: Mapping[str, str] = {
@@ -62,10 +63,10 @@ def load_adapter(name: str) -> Adapter:
     count = len(entries) + (name in BUILTIN_ADAPTERS)
     if not _NAME.fullmatch(name) or count == 0:
         raise AdapterError(
-            name, "adapter", f"unknown adapter; available: {', '.join(adapter_names())}"
+            name, "adapter", msg("registry.unknown_adapter", value=", ".join(adapter_names()))
         )
     if count > 1:
-        raise AdapterError(name, "adapter", "registered more than once")
+        raise AdapterError(name, "adapter", msg("registry.registered_twice"))
     try:
         if entries:
             factory = entries[0].load()
@@ -81,14 +82,18 @@ def load_adapter(name: str) -> Adapter:
                 for method in ("default_folders", "output_files", "rule_defaults")
             )
         ):
-            raise AdapterError(name, "adapter", "invalid adapter contract")
+            raise AdapterError(name, "adapter", msg("registry.adapter_contract"))
         return cast(Adapter, adapter)
     except AdapterError:
         raise
     except KeyboardInterrupt:
         raise
     except BaseException as error:
-        raise AdapterError(name, "adapter", f"{type(error).__name__}: {error}") from error
+        raise AdapterError(
+            name,
+            "adapter",
+            msg("registry.adapter_exception", exception_type=type(error).__name__, detail=error),
+        ) from error
 
 
 def _validate_path(name: str, value: object, seen: set[str]) -> None:
@@ -102,7 +107,7 @@ def _validate_path(name: str, value: object, seen: set[str]) -> None:
         or unsafe_path_reason(value) is not None
         or value in seen
     ):
-        raise AdapterError(name, "path", f"invalid or duplicate path: {short_repr(value)}")
+        raise AdapterError(name, "path", msg("registry.invalid_path", value=short_repr(value)))
     seen.add(value)
 
 
@@ -112,10 +117,10 @@ def plan_outputs(adapter: Adapter, context: AdapterContext) -> AdapterPlan:
         files = adapter.output_files(context)
         defaults = adapter.rule_defaults()
         if not isinstance(folders, tuple) or not isinstance(files, tuple):
-            raise AdapterError(adapter.name, "outputs", "expected tuples of folders and files")
+            raise AdapterError(adapter.name, "outputs", msg("registry.output_tuples"))
         if not isinstance(defaults, Mapping):
             raise AdapterError(
-                adapter.name, "rule_defaults", f"expected Mapping: {short_repr(defaults)}"
+                adapter.name, "rule_defaults", msg("registry.mapping", value=short_repr(defaults))
             )
         seen: set[str] = set()
         for folder in folders:
@@ -124,12 +129,16 @@ def plan_outputs(adapter: Adapter, context: AdapterContext) -> AdapterPlan:
         for file in files:
             if not isinstance(file, OutputFile):
                 raise AdapterError(
-                    adapter.name, "output_files", f"expected OutputFile: {short_repr(file)}"
+                    adapter.name,
+                    "output_files",
+                    msg("registry.output_file", value=short_repr(file)),
                 )
             _validate_path(adapter.name, file.path, seen)
             if not isinstance(file.content, str):
                 raise AdapterError(
-                    adapter.name, file.path, f"expected str content: {short_repr(file.content)}"
+                    adapter.name,
+                    file.path,
+                    msg("registry.str_content", value=short_repr(file.content)),
                 )
             file.content.encode("utf-8")
         return AdapterPlan(folders, files)
@@ -138,4 +147,8 @@ def plan_outputs(adapter: Adapter, context: AdapterContext) -> AdapterPlan:
     except KeyboardInterrupt:
         raise
     except BaseException as error:
-        raise AdapterError(adapter.name, "outputs", f"{type(error).__name__}: {error}") from error
+        raise AdapterError(
+            adapter.name,
+            "outputs",
+            msg("registry.adapter_exception", exception_type=type(error).__name__, detail=error),
+        ) from error

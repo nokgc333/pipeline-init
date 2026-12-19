@@ -113,9 +113,11 @@ def bump(project: Project, argument: str, *, apply: bool = False) -> CommandResu
         relative = target.relative_to(project.root).as_posix()
         reason = unsafe_path_reason(relative)
         if reason is not None:
-            raise NameMismatchError(reason)
+            raise NameMismatchError(msg("bump.invalid_reason", reason=reason))
     except NameMismatchError as error:
-        raise BumpInputError(argument, "templates.file", error.args[0]) from error
+        raise BumpInputError(
+            argument, "templates.file", msg("bump.name_error", reason=error.args[0])
+        ) from error
     _check_target(target)
     if apply:
         try:

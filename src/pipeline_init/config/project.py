@@ -9,6 +9,7 @@ from pathlib import Path
 
 from pipeline_init.errors import PipelineInitError
 from pipeline_init.frozen import FrozenDict, freeze
+from pipeline_init.messages import msg
 
 SCHEMA_VERSION: tuple[int, int] = (1, 0)
 CONFIG_FILENAME: str = "pipeline.toml"
@@ -58,20 +59,21 @@ class ProjectConfig:
 
 def _require_table(data: object, source: str, location: str) -> dict[str, object]:
     if not isinstance(data, dict):
-        raise ConfigError(source, location, "expected table")
+        raise ConfigError(source, location, msg("config.expected_table"))
     return data
 
 
 def _read_pipeline(data: object, source: str) -> str:
     version = _require_table(data, source, "pipeline").get("schema_version")
     if not isinstance(version, str) or re.fullmatch(r"[0-9]{1,9}\.[0-9]{1,9}", version) is None:
-        raise ConfigError(
-            source, "pipeline.schema_version", "expected MAJOR.MINOR (at most 9 digits per number)"
-        )
+        raise ConfigError(source, "pipeline.schema_version", msg("config.schema_version"))
     major, minor = map(int, version.split("."))
     if major != SCHEMA_VERSION[0]:
-        reason = f"unsupported major version {version} (supported: {SCHEMA_VERSION[0]}.x)"
-        raise ConfigError(source, "pipeline.schema_version", reason)
+        raise ConfigError(
+            source,
+            "pipeline.schema_version",
+            msg("config.unsupported_major", version=version, value=SCHEMA_VERSION[0]),
+        )
     if minor > SCHEMA_VERSION[1]:
         message = f"{source}: newer minor version {version}; unknown fields are ignored"
         # Point at the caller of parse_config or load_config, not at this module.
@@ -85,7 +87,7 @@ def _read_project(data: object, source: str) -> tuple[str, str, str, str | None]
     for key in ("name", "ruleset"):
         value = table.get(key)
         if not isinstance(value, str) or not value:
-            raise ConfigError(source, f"project.{key}", "expected non-empty string")
+            raise ConfigError(source, f"project.{key}", msg("config.nonempty_string"))
         fields.append(value)
     version = table.get("ruleset_version")
     if (
@@ -95,13 +97,13 @@ def _read_project(data: object, source: str) -> tuple[str, str, str, str | None]
         raise ConfigError(
             source,
             "project.ruleset_version",
-            "expected semantic version (at most 9 digits per number)",
+            msg("config.semantic_version"),
         )
     ruleset_file = None
     if "ruleset_file" in table:
         value = table["ruleset_file"]
         if not isinstance(value, str) or not value:
-            raise ConfigError(source, "project.ruleset_file", "expected non-empty string")
+            raise ConfigError(source, "project.ruleset_file", msg("config.nonempty_string"))
         ruleset_file = value
     return fields[0], fields[1], version, ruleset_file
 
@@ -112,7 +114,7 @@ def _read_dcc(data: object, source: str) -> dict[str, DccConfig]:
         table = _require_table(value, source, f"dcc.{name}")
         enabled = table.get("enabled")
         if not isinstance(enabled, bool):
-            raise ConfigError(source, f"dcc.{name}.enabled", "expected boolean")
+            raise ConfigError(source, f"dcc.{name}.enabled", msg("config.expected_boolean"))
         settings = {key: item for key, item in table.items() if key != "enabled"}
         configs[name] = DccConfig(name, enabled, settings)
     return configs
@@ -168,7 +170,7 @@ def find_config(start: Path) -> Path:
         path = folder / CONFIG_FILENAME
         if path.is_file():
             return path
-    raise ConfigError(str(start), CONFIG_FILENAME, "not found in this directory or any parent")
+    raise ConfigError(str(start), CONFIG_FILENAME, msg("config.not_found"))
 
 
 def load(start: Path) -> ProjectConfig:

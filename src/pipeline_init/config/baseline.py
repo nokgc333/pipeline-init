@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from pipeline_init.config.project import ConfigError
+from pipeline_init.messages import msg
 from pipeline_init.rollback import CreatedPaths
 
 BASELINE_FILENAME = ".pipeline/baseline.json"
@@ -34,32 +35,36 @@ def parse_baseline(text: str, source: str = "<string>") -> tuple[BaselineEntry, 
     except (ValueError, RecursionError) as error:
         raise ConfigError(source, "syntax", str(error)) from error
     if not isinstance(data, dict):
-        raise ConfigError(source, "document", "expected object")
+        raise ConfigError(source, "document", msg("baseline_config.object"))
     for key in data:
         if key not in {"format", "version", "findings"}:
-            raise ConfigError(source, key, "unknown key")
+            raise ConfigError(source, key, msg("baseline_config.unknown_key"))
     if data.get("format") != _FORMAT:
-        raise ConfigError(source, "format", f"expected {_FORMAT!r}")
+        raise ConfigError(
+            source, "format", msg("baseline_config.baseline_format", format=repr(_FORMAT))
+        )
     version = data.get("version")
     if (
         not isinstance(version, str)
         or re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}", version) is None
         or int(version.split(".")[0]) != 1
     ):
-        raise ConfigError(source, "version", "expected a supported N.M version (major 1)")
+        raise ConfigError(source, "version", msg("baseline_config.baseline_version"))
     entries = data.get("findings")
     if not isinstance(entries, list) or not all(isinstance(item, dict) for item in entries):
-        raise ConfigError(source, "findings", "expected list of objects")
+        raise ConfigError(source, "findings", msg("baseline_config.list_objects"))
     result = []
     seen = set()
     for index, entry in enumerate(entries, start=1):
         location = f"findings[{index}]"
         for key in entry:
             if key not in _FIELDS:
-                raise ConfigError(source, f"{location}.{key}", "unknown key")
+                raise ConfigError(source, f"{location}.{key}", msg("baseline_config.unknown_key"))
         for key in sorted(_FIELDS):
             if not isinstance(entry.get(key), str):
-                raise ConfigError(source, f"{location}.{key}", "expected string")
+                raise ConfigError(
+                    source, f"{location}.{key}", msg("baseline_config.expected_string")
+                )
         path, rule = entry["path"], entry["rule_id"]
         if (
             # A backslash is a legal POSIX name character; PI-C001 reports such names, so they
@@ -69,12 +74,12 @@ def parse_baseline(text: str, source: str = "<string>") -> tuple[BaselineEntry, 
             or re.match(r"[A-Za-z]:/", path) is not None
             or any(part in {"", ".", ".."} for part in path.split("/"))
         ):
-            raise ConfigError(source, f"{location}.path", "expected project-relative POSIX path")
+            raise ConfigError(source, f"{location}.path", msg("baseline_config.relative_posix"))
         if rule not in BASELINABLE_RULE_IDS:
-            raise ConfigError(source, f"{location}.rule_id", "rule cannot be baselined")
+            raise ConfigError(source, f"{location}.rule_id", msg("baseline_config.not_baselinable"))
         pair = (path, rule)
         if pair in seen:
-            raise ConfigError(source, "findings", "duplicate path/rule_id pair")
+            raise ConfigError(source, "findings", msg("baseline_config.duplicate_pair"))
         seen.add(pair)
         result.append(BaselineEntry(path, rule))
     return tuple(result)
@@ -88,7 +93,18 @@ def _baseline_path(root: Path) -> Path:
             resolved = Path(os.path.realpath(component))
             expected = real_root / component.relative_to(root)
             if component.is_symlink() or resolved != expected:
-                raise ConfigError(str(path), "file", "links and paths outside root are forbidden")
+                raise ConfigError(str(path), "file", msg("baseline_config.links_forbidden"))
+    except ConfigError as error:
+        raise ConfigError(
+            str(path),
+            "file",
+            msg(
+                "baseline_config.path_error",
+                source=error.source,
+                location=error.location,
+                reason=error.reason,
+            ),
+        ) from error
     except (OSError, ValueError) as error:
         raise ConfigError(str(path), "file", str(error)) from error
     return path
@@ -103,7 +119,7 @@ def load_baseline(root: Path) -> tuple[BaselineEntry, ...]:
         # Windows reports a file in place of the folder as "not found"; only a missing folder
         # or file means "no baseline".
         if path.parent.exists() and not path.parent.is_dir():
-            raise ConfigError(str(path), "file", "the .pipeline entry is not a folder") from error
+            raise ConfigError(str(path), "file", msg("baseline_config.pipeline_folder")) from error
         return ()
     except (OSError, ValueError) as error:
         raise ConfigError(str(path), "file", str(error)) from error
@@ -136,6 +152,17 @@ def write_baseline(root: Path, entries: Sequence[BaselineEntry]) -> int:
                 stream.write(text)
             _baseline_path(root)
             os.replace(temporary, path)
+    except ConfigError as error:
+        raise ConfigError(
+            str(path),
+            "file",
+            msg(
+                "baseline_config.path_error",
+                source=error.source,
+                location=error.location,
+                reason=error.reason,
+            ),
+        ) from error
     except (OSError, ValueError) as error:
         raise ConfigError(str(path), "file", str(error)) from error
     return len(pairs)

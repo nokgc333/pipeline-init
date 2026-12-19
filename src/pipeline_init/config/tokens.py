@@ -7,6 +7,8 @@ import enum
 import re
 from dataclasses import dataclass
 
+from pipeline_init.messages import msg
+
 DEFAULT_NAME_PATTERN = r"[a-z][a-z0-9]*"
 # Names of tokens, and of the template fields that refer to them.
 TOKEN_NAME_PATTERN = r"[a-z][a-z0-9_]*"
@@ -28,40 +30,40 @@ _WINDOWS_RESERVED_NAMES = frozenset(
 def windows_segment_reason(segment: str) -> str | None:
     for char in segment:
         if char in WINDOWS_FORBIDDEN_CHARACTERS:
-            return f"contains a character not allowed on Windows: {char!r}"
+            return msg("tokens.windows_character", char=repr(char))
     if segment.split(".", 1)[0].upper() in _WINDOWS_RESERVED_NAMES:
-        return "is a reserved name on Windows"
+        return msg("tokens.reserved_windows")
     if segment.endswith((".", " ")):
-        return "ends with a dot or space"
+        return msg("tokens.trailing_dot_space")
     return None
 
 
 def unsafe_value_reason(value: str) -> str | None:
     """Return why a value is unsafe as part of a file name, if applicable."""
     if len(value.encode("utf-8")) > MAX_SEGMENT_BYTES:
-        return f"path segment is longer than {MAX_SEGMENT_BYTES} bytes"
+        return msg("tokens.segment_length", max_segment_bytes=MAX_SEGMENT_BYTES)
     if "/" in value or "\\" in value:
-        return "contains a path separator"
+        return msg("tokens.separator")
     if value in (".", ".."):
-        return "is a relative path component"
+        return msg("tokens.relative_value")
     return windows_segment_reason(value)
 
 
 def unsafe_path_reason(path: str) -> str | None:
     """Return why an assembled path is unsafe, if applicable."""
     if len(path.encode("utf-8")) > MAX_PATH_BYTES:
-        return f"is longer than {MAX_PATH_BYTES} bytes"
+        return msg("tokens.path_length", max_path_bytes=MAX_PATH_BYTES)
     segments: list[str] = path.split("/")
     if any(len(segment.encode("utf-8")) > MAX_SEGMENT_BYTES for segment in segments):
-        return f"path segment is longer than {MAX_SEGMENT_BYTES} bytes"
+        return msg("tokens.segment_length", max_segment_bytes=MAX_SEGMENT_BYTES)
     if "\\" in path:
-        return "contains a backslash"
+        return msg("tokens.path_backslash")
     if path.startswith("/"):
-        return "is an absolute path"
+        return msg("tokens.absolute_path")
     if "" in segments:
-        return "has an empty path segment"
+        return msg("tokens.empty_path")
     if any(segment in (".", "..") for segment in segments):
-        return "contains a relative path component"
+        return msg("tokens.relative_path")
     for segment in segments:
         reason = windows_segment_reason(segment)
         if reason is not None:
@@ -91,7 +93,7 @@ class Token:
 
     def __post_init__(self) -> None:
         if re.fullmatch(TOKEN_NAME_PATTERN, self.name) is None:
-            raise ValueError(f"{self.name}: invalid token name")
+            raise ValueError(msg("tokens.invalid_token", name=self.name))
         if self.kind is TokenKind.NAME:
             self._validate_name()
         elif self.kind is TokenKind.ENUM:
@@ -101,33 +103,37 @@ class Token:
 
     def _validate_name(self) -> None:
         if self.values or self.width is not None:
-            raise ValueError(f"{self.name}: NAME requires empty values and no width")
+            raise ValueError(msg("tokens.name_options", name=self.name))
         if self.pattern == "":
-            raise ValueError(f"{self.name}: pattern must not be empty")
+            raise ValueError(msg("tokens.empty_token_pattern", name=self.name))
         if self.pattern is not None:
             try:
                 re.compile(self.pattern)
             except re.error as error:
-                raise ValueError(f"{self.name}: invalid pattern: {error}") from error
+                raise ValueError(
+                    msg("tokens.invalid_token_pattern", name=self.name, detail=error)
+                ) from error
 
     def _validate_enum(self) -> None:
         if self.pattern is not None or self.width is not None:
-            raise ValueError(f"{self.name}: ENUM requires no pattern or width")
+            raise ValueError(msg("tokens.enum_options", name=self.name))
         if not self.values or "" in self.values:
-            raise ValueError(f"{self.name}: values must be non-empty and contain no empty string")
+            raise ValueError(msg("tokens.enum_values", name=self.name))
         if len(set(self.values)) != len(self.values):
-            raise ValueError(f"{self.name}: values contain duplicates")
+            raise ValueError(msg("tokens.duplicate_values", name=self.name))
         for value in self.values:
             reason: str | None = unsafe_value_reason(value)
             if reason is not None:
-                raise ValueError(f"{self.name}: values must not contain {value!r}: {reason}")
+                raise ValueError(
+                    msg("tokens.unsafe_values", name=self.name, value=repr(value), reason=reason)
+                )
 
     def _validate_digits(self) -> None:
         # bool is a subclass of int, so True would otherwise pass as width 1.
         if isinstance(self.width, bool) or not isinstance(self.width, int) or self.width < 1:
-            raise ValueError(f"{self.name}: width must be an int >= 1")
+            raise ValueError(msg("tokens.width", name=self.name))
         if self.pattern is not None or self.values:
-            raise ValueError(f"{self.name}: digit tokens require no pattern and empty values")
+            raise ValueError(msg("tokens.digit_options", name=self.name))
 
     def matches(self, value: str) -> bool:
         """Return whether the entire value follows this token's rule."""

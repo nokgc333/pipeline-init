@@ -6,7 +6,7 @@ Beta features are complete except for real-DCC acceptance checks.
 IF-004 discovery, initialization, and the Houdini, Unreal Engine, and Blender adapters are implemented.
 FR-012 version-control examples and IF-005 input are implemented; real Perforce checks are pending.
 IF-003 report output and IF-005 standard-input path lists are implemented.
-FR-013 command messages support English and Japanese; a later release migrates the remaining configuration and ruleset error reasons.
+FR-013 command messages and configuration error reasons support English and Japanese.
 The public Python API and bundled rulesets are available; see the [README](../README.md).
 
 ## Purpose and scope
@@ -244,11 +244,24 @@ Other systems default to English without environment settings.
 Argparse help, usage, and its own diagnostics remain English. Argparse error text is unchanged
 except that control characters are now escaped; application-written usage reasons are translated.
 
-The current release adds the mechanism and command-owned text in check, doctor, init,
-bump, schema, and CLI diagnostics, including baseline and exception findings.
-A later release migrates the remaining configuration and ruleset error reasons, including
-token, naming, template, exception, and baseline parser reasons. These currently remain
-plain English strings.
+The current release translates command-owned text in check, doctor, init, bump, schema,
+and CLI diagnostics, including baseline and exception findings. Configuration, ruleset,
+token, naming, template, exception, baseline, adapter, and operation error reasons use
+module-prefixed catalog keys. Error reasons stay English strings in the Python API and JSON.
+Template errors retain a nested message in their exception arguments; name mismatch reasons
+remain nested in PI-N001 findings, so the entire human reason can render in Japanese.
+External TOML/JSON parser details, OS error strings, Python exception details, and adapter
+messages stay as supplied. Fixed surrounding sentences are translated; reasons consisting
+only of external text pass through unchanged. An explicit AST-test allowlist records those
+pass-through sites and their justifications. Python warning texts remain English.
+
+For example, after initializing a project in a temporary directory,
+`PIPELINE_INIT_LANG=ja pipeline-init check assets/tree_model_v001.blend --ruleset missing`
+exits `3` with:
+
+```text
+error: missing: ruleset: 不明な同梱規則セット。使用可能: game-ue, generic
+```
 Gettext was rejected because it requires a compile step and package data.
 A regex phrase table was rejected because matching dynamic English sentences is fragile.
 Catalog integrity, AST key usage, locale selection with fake Windows APIs, arbitrary parameter

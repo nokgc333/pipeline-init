@@ -587,3 +587,61 @@ def test_check_name_mismatch_reason_is_nested_message(
         nested = line.rsplit(": ", 1)[-1]
         assert re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", nested), nested
         assert "does not match" not in line
+
+
+@pytest.mark.parametrize("operation", ["load", "write"])
+def test_baseline_rewrapped_error_keeps_nested_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    """Preserve English error frames and Japanese reasons through baseline error wrapping."""
+    from importlib import import_module
+
+    from pipeline_init.config.baseline import _baseline_path
+    from pipeline_init.config.project import ConfigError
+
+    baseline = import_module("pipeline_init.config.baseline")
+    path = tmp_path / ".pipeline" / "baseline.json"
+    if operation == "load":
+        monkeypatch.setattr(Path, "is_symlink", lambda self: self == path.parent)
+    else:
+        original = _baseline_path
+        calls = 0
+
+        def check_path(root: Path) -> Path:
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise ConfigError(str(path), "file", msg("baseline_config.links_forbidden"))
+            return original(root)
+
+        monkeypatch.setattr(baseline, "_baseline_path", check_path)
+    with pytest.raises(ConfigError) as caught:
+        if operation == "load":
+            baseline.load_baseline(tmp_path)
+        else:
+            baseline.write_baseline(tmp_path, ())
+    error = caught.value
+    reason = "links and paths outside root are forbidden"
+    assert error.reason == f"{path}: file: {reason}"
+    assert str(error) == f"{path}: file: {path}: file: {reason}"
+    assert "リンクとルート外のパスは使用不可" in render(error.reason, "ja")
+    assert reason not in render(error.reason, "ja")
+
+
+def test_baseline_path_os_detail_stays_untranslated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep realpath failures separate from translated baseline validation failures."""
+    from pipeline_init.config.baseline import load_baseline
+    from pipeline_init.config.project import ConfigError
+    from pipeline_init.messages import Msg
+
+    def unavailable(path: object) -> str:
+        raise OSError("realpath unavailable")
+
+    monkeypatch.setattr("pipeline_init.config.baseline.os.path.realpath", unavailable)
+    with pytest.raises(ConfigError) as caught:
+        load_baseline(tmp_path)
+    assert caught.value.reason == "realpath unavailable"
+    assert not isinstance(caught.value.reason, Msg)
+    assert render(caught.value.reason, "ja") == "realpath unavailable"

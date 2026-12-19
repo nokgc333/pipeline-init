@@ -12,6 +12,7 @@ from pipeline_init.config.tokens import (
     unsafe_path_reason,
     unsafe_value_reason,
 )
+from pipeline_init.messages import msg
 
 
 class NameRuleError(ValueError):
@@ -58,59 +59,77 @@ class NameRule:
         by_name: dict[str, Token] = {}
         for token in tokens:
             if token.name in by_name:
-                raise NameRuleError(f"duplicate token: {token.name}")
+                raise NameRuleError(msg("names.duplicate_token", name=token.name))
             by_name[token.name] = token
         ordered: list[Token] = []
         for name in template.field_names:
             if name not in by_name:
-                raise NameRuleError(f"undefined token: {name}")
+                raise NameRuleError(msg("names.undefined_token", name=name))
             ordered.append(by_name[name])
         try:
             return cls(template, tuple(ordered))
         except re.error as error:
             # A token pattern can be valid alone and still clash with the combined pattern.
-            raise NameRuleError(f"invalid pattern: {error}") from error
+            raise NameRuleError(msg("names.invalid_pattern", detail=error)) from error
 
     def format(self, values: Mapping[str, str]) -> str:
         for token in self.tokens:
             if token.name not in values:
-                raise NameMismatchError(f"missing value: {token.name}")
+                raise NameMismatchError(msg("names.missing_value", name=token.name))
             reason: str | None = unsafe_value_reason(values[token.name])
             if reason is not None:
                 raise NameMismatchError(
-                    f"invalid value: {token.name}: {values[token.name]!r} ({reason})"
+                    msg(
+                        "names.invalid_value_reason",
+                        name=token.name,
+                        value=repr(values[token.name]),
+                        reason=reason,
+                    )
                 )
             if not token.matches(values[token.name]):
-                raise NameMismatchError(f"invalid value: {token.name}: {values[token.name]!r}")
+                raise NameMismatchError(
+                    msg("names.invalid_value", name=token.name, value=repr(values[token.name]))
+                )
         for name in values:
             if name not in self.template.field_names:
-                raise NameMismatchError(f"unknown value: {name}")
+                raise NameMismatchError(msg("names.unknown_value", name=name))
         name = "".join(
             part.text if isinstance(part, Literal) else values[part.name]
             for part in self.template.parts
         )
         reason = unsafe_path_reason(name)
         if reason is not None:
-            raise NameMismatchError(f"invalid name: {name!r} ({reason})")
+            raise NameMismatchError(msg("names.invalid_name", name=repr(name), reason=reason))
         # A value may contain the text between fields, so the name could split differently.
         if self.parse(name) != {token.name: values[token.name] for token in self.tokens}:
-            raise NameMismatchError(f"ambiguous values: {name!r} splits into different values")
+            raise NameMismatchError(msg("names.ambiguous_values", name=repr(name)))
         return name
 
     def parse(self, name: str) -> dict[str, str]:
         reason: str | None = unsafe_path_reason(name)
         if reason is not None:
-            raise NameMismatchError(f"invalid name: {name!r} ({reason})")
+            raise NameMismatchError(msg("names.invalid_name", name=repr(name), reason=reason))
         match = self.pattern.fullmatch(name)
         if match is None:
-            raise NameMismatchError(f"{name!r}: does not match {self.template.source!r}")
+            raise NameMismatchError(
+                msg("names.name_mismatch", name=repr(name), source=repr(self.template.source))
+            )
         values: dict[str, str] = {}
         for token in self.tokens:
             value = match.group(token.name)
             reason = unsafe_value_reason(value)
             if reason is not None:
-                raise NameMismatchError(f"invalid value: {token.name}: {value!r} ({reason})")
+                raise NameMismatchError(
+                    msg(
+                        "names.invalid_value_reason",
+                        name=token.name,
+                        value=repr(value),
+                        reason=reason,
+                    )
+                )
             if not token.matches(value):
-                raise NameMismatchError(f"invalid value: {token.name}: {value!r}")
+                raise NameMismatchError(
+                    msg("names.invalid_value", name=token.name, value=repr(value))
+                )
             values[token.name] = value
         return values

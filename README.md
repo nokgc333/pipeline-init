@@ -10,7 +10,7 @@ Project scaffolding, naming-convention checks and safe version bumps for game pi
 Beta features are complete except for verification inside real DCCs. Project initialization,
 file checks, version bumps, diagnosis, schema export, and the shared configuration reader work today.
 Version-control integration examples are available; real Perforce checks are pending.
-English and Japanese command messages are available; a later release migrates the remaining configuration and ruleset error reasons.
+English and Japanese command messages and configuration error reasons are available.
 v1.0 is targeted for late December 2026.
 
 Implemented:
@@ -82,8 +82,11 @@ Human command output supports English and Japanese. Examples outside this sectio
   stay English. Paths, rule IDs, options, and command names are unchanged.
 - Argparse help, usage, and its own argument diagnostics stay English. Argparse error text
   is unchanged except that control characters are now escaped. Application-written
-  argument reasons are translated. A later release migrates the remaining configuration
-  and ruleset error reasons; these currently fall back to English.
+  argument reasons are translated.
+- Configuration, ruleset, token, naming, template, baseline, and exception errors are
+  translated, as are adapter and operation errors. Third-party details such as TOML/JSON
+  parser messages, OS error strings, and adapter messages stay as supplied.
+  Python warnings stay English.
 
 After the quickstart, inside `sample-game`, this command exits `0`:
 
@@ -93,6 +96,16 @@ PIPELINE_INIT_LANG=ja pipeline-init check assets/tree_model_v001.blend
 
 ```text
 問題は見つかりませんでした
+```
+
+An unknown ruleset produces a Japanese error and exits `3`:
+
+```sh
+PIPELINE_INIT_LANG=ja pipeline-init check assets/tree_model_v001.blend --ruleset missing
+```
+
+```text
+error: missing: ruleset: 不明な同梱規則セット。使用可能: game-ue, generic
 ```
 
 ## Check files

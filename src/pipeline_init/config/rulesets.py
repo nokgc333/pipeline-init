@@ -14,6 +14,7 @@ from pipeline_init.config.templates import TemplateError, parse_template
 from pipeline_init.config.tokens import Token, TokenKind, unsafe_path_reason
 from pipeline_init.errors import PipelineInitError
 from pipeline_init.frozen import FrozenDict
+from pipeline_init.messages import msg
 
 BUNDLED_RULESETS: tuple[str, ...] = ("game-ue", "generic")
 _FOLDER_PATTERN = re.compile(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
@@ -145,30 +146,32 @@ def glob_validation_reason(pattern: str) -> str | None:
     segments = pattern.split("/")
     reason = None
     if not pattern:
-        reason = "empty pattern"
+        reason = msg("ruleset.empty_pattern")
     elif pattern.startswith("/"):
-        reason = "leading / is not allowed"
+        reason = msg("ruleset.leading_slash")
     elif "\\" in pattern:
-        reason = "backslash is not allowed"
+        reason = msg("ruleset.backslash")
     elif "" in segments:
-        reason = "empty segment"
+        reason = msg("ruleset.empty_segment")
     elif any(segment in {".", ".."} for segment in segments):
-        reason = ". and .. segments are not allowed"
+        reason = msg("ruleset.relative_segments")
     elif any("**" in segment and segment != "**" for segment in segments):
-        reason = "** must be a whole segment"
+        reason = msg("ruleset.whole_segment")
     return reason
 
 
 def _read_exclude(data: object, source: str) -> tuple[str, ...]:
     if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
-        raise RulesetError(source, "exclude", "expected array of strings")
+        raise RulesetError(source, "exclude", msg("ruleset.array_strings"))
     seen: set[str] = set()
     for index, pattern in enumerate(data):
         reason = glob_validation_reason(pattern)
         if reason is None and pattern in seen:
-            reason = "duplicate pattern"
+            reason = msg("ruleset.duplicate_pattern")
         if reason is not None:
-            raise RulesetError(source, "exclude", f"exclude[{index}]: {reason}")
+            raise RulesetError(
+                source, "exclude", msg("ruleset.exclude_reason", index=index, reason=reason)
+            )
         seen.add(pattern)
     return tuple(data)
 
@@ -180,7 +183,9 @@ def _check_folder_case(folder: str, seen: dict[str, str], source: str, location:
         previous = seen.get(prefix.casefold())
         if previous is not None and previous != prefix:
             raise RulesetError(
-                source, location, f"folders differ only in case: {previous!r}, {prefix!r}"
+                source,
+                location,
+                msg("ruleset.folder_case", previous=repr(previous), prefix=repr(prefix)),
             )
         seen[prefix.casefold()] = prefix
 
@@ -188,32 +193,36 @@ def _check_folder_case(folder: str, seen: dict[str, str], source: str, location:
 def _validate_folder(folder: str, source: str, location: str) -> None:
     reason = unsafe_path_reason(folder)
     if reason is not None:
-        raise RulesetError(source, location, f"invalid folder: {folder!r}: {reason}")
+        raise RulesetError(
+            source, location, msg("ruleset.folder_reason", folder=repr(folder), reason=reason)
+        )
     if _FOLDER_PATTERN.fullmatch(folder) is None:
-        raise RulesetError(source, location, f"invalid folder: {folder!r}")
+        raise RulesetError(source, location, msg("ruleset.invalid_folder", folder=repr(folder)))
 
 
 def _read_layout(data: object, source: str) -> tuple[str, ...]:
     if not isinstance(data, dict):
-        raise RulesetError(source, "layout", "expected table")
+        raise RulesetError(source, "layout", msg("ruleset.expected_table"))
     for key in data:
         if key != "folders":
-            raise RulesetError(source, f"layout.{key}", "unknown key")
+            raise RulesetError(source, f"layout.{key}", msg("ruleset.unknown_key"))
     folders = data.get("folders")
     if not isinstance(folders, list) or not all(isinstance(item, str) for item in folders):
-        raise RulesetError(source, "layout.folders", "expected array of strings")
+        raise RulesetError(source, "layout.folders", msg("ruleset.array_strings"))
     seen: dict[str, str] = {}
     for index, folder in enumerate(folders):
         _validate_folder(folder, source, "layout.folders")
         if folder in folders[:index]:
-            raise RulesetError(source, "layout.folders", f"duplicate folder: {folder!r}")
+            raise RulesetError(
+                source, "layout.folders", msg("ruleset.duplicate_folder", folder=repr(folder))
+            )
         _check_folder_case(folder, seen, source, "layout.folders")
     return tuple(folders)
 
 
 def _read_placement(data: object, source: str) -> dict[str, tuple[str, ...]]:
     if not isinstance(data, dict):
-        raise RulesetError(source, "placement", "expected table")
+        raise RulesetError(source, "placement", msg("ruleset.expected_table"))
     placement: dict[str, tuple[str, ...]] = {}
     seen: dict[str, str] = {}
     for folder, extensions in data.items():
@@ -221,78 +230,82 @@ def _read_placement(data: object, source: str) -> dict[str, tuple[str, ...]]:
         _validate_folder(folder, source, location)
         _check_folder_case(folder, seen, source, location)
         if not isinstance(extensions, list) or not extensions:
-            raise RulesetError(source, location, "expected non-empty array of extensions")
+            raise RulesetError(source, location, msg("ruleset.nonempty_extensions"))
         if not all(isinstance(ext, str) and re.fullmatch(r"[a-z0-9]+", ext) for ext in extensions):
-            raise RulesetError(source, location, "extensions must be strings matching [a-z0-9]+")
+            raise RulesetError(source, location, msg("ruleset.extension_pattern"))
         if len(set(extensions)) != len(extensions):
-            raise RulesetError(source, location, "duplicate extension")
+            raise RulesetError(source, location, msg("ruleset.duplicate_extension"))
         placement[folder] = tuple(extensions)
     return placement
 
 
 def _read_ruleset(data: object, source: str) -> tuple[str, str]:
     if not isinstance(data, dict):
-        raise RulesetError(source, "ruleset", "expected table")
+        raise RulesetError(source, "ruleset", msg("ruleset.expected_table"))
     name = data.get("name")
     if not isinstance(name, str):
-        raise RulesetError(source, "ruleset.name", "expected string")
+        raise RulesetError(source, "ruleset.name", msg("ruleset.expected_string"))
     version = data.get("version")
     if (
         not isinstance(version, str)
         or re.fullmatch(r"[0-9]{1,9}(\.[0-9]{1,9}){2}", version) is None
     ):
-        raise RulesetError(
-            source, "ruleset.version", "expected semantic version (at most 9 digits per number)"
-        )
+        raise RulesetError(source, "ruleset.version", msg("ruleset.semantic_version"))
     return name, version
 
 
 def _build_token(name: str, data: object, source: str) -> Token:
     location = f"tokens.{name}"
     if not isinstance(data, dict):
-        raise RulesetError(source, location, "expected table")
+        raise RulesetError(source, location, msg("ruleset.expected_table"))
     for key in data:
         if key not in {"kind", "pattern", "values", "width", "overflow"}:
-            raise RulesetError(source, f"{location}.{key}", "unknown key")
+            raise RulesetError(source, f"{location}.{key}", msg("ruleset.unknown_key"))
     value = data.get("kind")
     try:
         kind = TokenKind(value)
     except ValueError as error:
-        raise RulesetError(source, f"{location}.kind", f"invalid kind: {value!r}") from error
+        raise RulesetError(
+            source, f"{location}.kind", msg("ruleset.invalid_kind", value=repr(value))
+        ) from error
     if "overflow" in data and kind is not TokenKind.VERSION:
-        raise RulesetError(source, f"{location}.overflow", "only valid for version tokens")
+        raise RulesetError(source, f"{location}.overflow", msg("ruleset.version_only"))
     overflow = data.get("overflow", "grow")
     if not isinstance(overflow, str) or overflow not in ("grow", "fail"):
-        raise RulesetError(source, f"{location}.overflow", "expected 'grow' or 'fail'")
+        raise RulesetError(source, f"{location}.overflow", msg("ruleset.overflow_policy"))
     pattern = data.get("pattern")
     if pattern is not None and not isinstance(pattern, str):
-        raise RulesetError(source, f"{location}.pattern", "expected string")
+        raise RulesetError(source, f"{location}.pattern", msg("ruleset.expected_string"))
     values = data.get("values", [])
     if not isinstance(values, list) or not all(isinstance(item, str) for item in values):
-        raise RulesetError(source, f"{location}.values", "expected array of strings")
+        raise RulesetError(source, f"{location}.values", msg("ruleset.array_strings"))
     width = data.get("width")
     if width is not None and (isinstance(width, bool) or not isinstance(width, int)):
-        raise RulesetError(source, f"{location}.width", "expected integer")
+        raise RulesetError(source, f"{location}.width", msg("ruleset.integer"))
     try:
         return Token(
             name, kind, pattern=pattern, values=tuple(values), width=width, overflow=overflow
         )
     except ValueError as error:
-        raise RulesetError(source, location, str(error)) from error
+        raise RulesetError(
+            source, location, msg("ruleset.token_error", detail=error.args[0])
+        ) from error
 
 
 def _build_templates(data: object, tokens: tuple[Token, ...], source: str) -> dict[str, NameRule]:
     if not isinstance(data, dict):
-        raise RulesetError(source, "templates", "expected table")
+        raise RulesetError(source, "templates", msg("ruleset.expected_table"))
     templates: dict[str, NameRule] = {}
     for name, value in data.items():
         location = f"templates.{name}"
         if not isinstance(value, str):
-            raise RulesetError(source, location, "expected string")
+            raise RulesetError(source, location, msg("ruleset.expected_string"))
         try:
             templates[name] = NameRule.build(parse_template(value), tokens)
         except (TemplateError, NameRuleError) as error:
-            raise RulesetError(source, location, str(error)) from error
+            raise RulesetError(
+                source, location, msg("ruleset.template_error", detail=error.args[0])
+            ) from error
     return templates
 
 
@@ -304,7 +317,7 @@ def parse_ruleset(text: str, source: str = "<string>") -> Ruleset:
     name, version = _read_ruleset(data.get("ruleset"), source)
     token_data = data.get("tokens")
     if not isinstance(token_data, dict):
-        raise RulesetError(source, "tokens", "expected table")
+        raise RulesetError(source, "tokens", msg("ruleset.expected_table"))
     tokens = tuple(_build_token(key, value, source) for key, value in token_data.items())
     templates = _build_templates(data.get("templates"), tokens, source)
     # [layout] is optional, so rulesets written before folders existed still load.
@@ -327,7 +340,7 @@ def load_bundled_ruleset(name: str) -> Ruleset:
     """Load a ruleset bundled with the package."""
     if name not in BUNDLED_RULESETS:
         available = ", ".join(BUNDLED_RULESETS)
-        raise RulesetError(name, "ruleset", f"unknown bundled ruleset; available: {available}")
+        raise RulesetError(name, "ruleset", msg("ruleset.unknown_bundled", available=available))
     text = (files("pipeline_init") / "rulesets" / f"{name}.toml").read_text(encoding="utf-8")
     return parse_ruleset(text, f"bundled:{name}")
 
@@ -355,8 +368,7 @@ def resolve_project_ruleset(value: str | None, project: ProjectConfig, config: s
         raise RulesetError(
             config,
             "project.ruleset",
-            f"{recorded!r} is not a bundled ruleset; pass its file with --ruleset or ruleset="
-            " or set project.ruleset_file",
+            msg("ruleset.not_bundled", recorded=repr(recorded)),
         )
     ruleset_value = value if value is not None else recorded
     try:
@@ -365,22 +377,28 @@ def resolve_project_ruleset(value: str | None, project: ProjectConfig, config: s
         # Point at pipeline.toml when the path came from it, so users know what to fix.
         if from_file and error.location == "file":
             raise RulesetError(
-                config, "project.ruleset_file", f"{ruleset_file!r}: {error.reason}"
+                config,
+                "project.ruleset_file",
+                msg("ruleset.file_error", ruleset_file=repr(ruleset_file), reason=error.reason),
             ) from error
         raise
     if resolved.name != recorded:
         raise RulesetError(
             ruleset_value,
             "ruleset",
-            f"{resolved.name!r} does not match {recorded!r} in pipeline.toml",
+            msg("ruleset.ruleset_mismatch", name=repr(resolved.name), recorded=repr(recorded)),
         )
     recorded_version = tuple(map(int, project.ruleset_version.split(".")))
     loaded_version = tuple(map(int, resolved.version.split(".")))
-    reason = (
-        f"recorded version {project.ruleset_version} differs from loaded version {resolved.version}"
+    reason = msg(
+        "ruleset.recorded_version",
+        ruleset_version=project.ruleset_version,
+        version=resolved.version,
     )
     if recorded_version[0] != loaded_version[0]:
-        raise RulesetError(config, "project.ruleset_version", f"{reason}; project must be updated")
+        raise RulesetError(
+            config, "project.ruleset_version", msg("ruleset.update_project", reason=reason)
+        )
     if recorded_version != loaded_version:
         warnings.warn(f"{config}: project.ruleset_version: {reason}", ConfigWarning, stacklevel=3)
     return resolved

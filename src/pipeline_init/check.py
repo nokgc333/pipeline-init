@@ -94,7 +94,7 @@ def _check_paths(
     """
     rule = ruleset.templates.get("file")
     if rule is None:
-        raise RulesetError(ruleset.name, "templates.file", "missing file template")
+        raise RulesetError(ruleset.name, "templates.file", msg("check.missing_template"))
 
     # Folders are shared by many files, so each one is examined only once.
     excluded_folders: dict[str, bool] = {"": False}
@@ -167,7 +167,7 @@ def _check_paths(
                     "PI-N001",
                     "error",
                     path,
-                    msg("check.name", template=rule.template.source, reason=error),
+                    msg("check.name", template=rule.template.source, reason=error.args[0]),
                 )
             )
 
