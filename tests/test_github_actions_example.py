@@ -153,7 +153,10 @@ def test_changed_files_pipeline(tmp_path: Path, path: str, expected: int) -> Non
     assert (b"No problems found" if expected == 0 else path.encode()) in result.stdout
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is unavailable")
+@pytest.mark.skipif(
+    sys.platform == "win32" or shutil.which("bash") is None,
+    reason="needs a POSIX bash; Windows bash mangles the interpreter path",
+)
 def test_bad_base_ref_pipeline_fails_closed(tmp_path: Path) -> None:
     """A bad Git base must block; without pipefail the empty checker input exits zero."""
     root = tmp_path / "project"
