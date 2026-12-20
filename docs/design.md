@@ -146,7 +146,13 @@ Matching is case-sensitive and covers the whole supplied path.
 Matching has no exponential or high-degree backtracking. Within one segment the cost is at most
 the product of the segment length and the pattern segment length, and across segments it grows
 with the number of path segments times the number of pattern segments.
-Pattern length is not capped, so a very long pattern segment is slower than a short one.
+Pattern length is deliberately not capped. A name is at most 255 bytes (and a path 4096), which bounds
+the work per match: on one machine (macOS, arm64, Python 3.11) a 255-byte name against adversarial
+patterns of 600 000 and 6 200 000 characters took about 2 ms and 4 ms, and compiling a pattern cost
+about 26 ms per MB, in line with reading the ruleset file. Ruleset files are written by the project's
+owner, so a long pattern is no more of a risk than a long file. If untrusted rulesets ever need
+protection, a size limit on ruleset and configuration files would bound both costs at once; it is not
+implemented.
 The former per-segment regular expressions could trigger polynomial backtracking with
 multiple `*` wildcards. An iterative wildcard matcher now remembers only the most recent star,
 and consecutive stars within a segment collapse at compile time.
