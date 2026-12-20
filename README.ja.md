@@ -51,7 +51,7 @@ created sample-game/pipeline.toml
 確認するのはファイル名だけなので、ファイルは存在しなくてよい:
 
 ```text
-assets/props/Tree_Model_v3.blend: PI-N001 File name does not match the template {asset}_{task}_v{version}.{ext}: 'Tree_Model_v3.blend': does not match '{asset}_{task}_v{version}.{ext}'
+assets/props/Tree_Model_v3.blend: PI-N001 File name does not match the template {asset}_{task}_v{version}.{ext}
   suggestion: assets/props/tree_model_v003.blend
 1 errors
 ```

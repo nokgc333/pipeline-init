@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from pipeline_init.config.names import NameMismatchError, NameRule
+from pipeline_init.config.names import NameMismatchError, NameRule, NameShapeError
 from pipeline_init.config.rulesets import Ruleset, RulesetError, load_bundled_ruleset
 from pipeline_init.config.templates import parse_template
 from pipeline_init.config.tokens import Token, TokenKind
@@ -196,19 +196,28 @@ def test_nested_placement_uses_the_deepest_rule() -> None:
 
 
 @pytest.mark.parametrize(
-    "name",
+    ("name", "shape_mismatch"),
     [
-        "Chair_model_v003.blend",
-        "chair_light_v003.blend",
-        "chair_model_v03.blend",
+        ("Chair_model_v003.blend", True),
+        ("chair_light_v003.blend", True),
+        ("chair_model_v03.blend", True),
+        ("con_model_v003.blend", False),
+        ("con.blend", False),
     ],
 )
-def test_naming_finding_preserves_template_and_reason(name: str) -> None:
+def test_naming_finding_preserves_template_and_reason(name: str, shape_mismatch: bool) -> None:
     """Turn the existing template parser's mismatch into a naming finding."""
     ruleset = load_bundled_ruleset("game-ue")
     rule = ruleset.templates["file"]
-    with pytest.raises(NameMismatchError) as error:
-        rule.parse(name)
+    expected = f"File name does not match the template {rule.template.source}"
+    if shape_mismatch:
+        with pytest.raises(NameShapeError):
+            rule.parse(name)
+    else:
+        with pytest.raises(NameMismatchError) as error:
+            rule.parse(name)
+        assert not isinstance(error.value, NameShapeError)
+        expected += f": {error.value}"
     findings = _check(ruleset, [f"assets/props/{name}"])
     assert len(findings) == 1
     finding = findings[0]
@@ -217,9 +226,7 @@ def test_naming_finding_preserves_template_and_reason(name: str) -> None:
         "error",
         f"assets/props/{name}",
     )
-    assert finding.message == (
-        f"File name does not match the template {rule.template.source}: {error.value}"
-    )
+    assert finding.message == expected
 
 
 def test_both_findings_are_sorted_and_duplicate_paths_are_reported_once() -> None:

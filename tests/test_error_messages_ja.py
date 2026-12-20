@@ -138,7 +138,7 @@ def test_error_reasons_use_message_catalog() -> None:
                 continue
             reason = next((item.value for item in node.keywords if item.arg == "reason"), None)
             if reason is None:
-                index = 0 if name in {"NameRuleError", "NameMismatchError"} else 2
+                index = 0 if name in {"NameRuleError", "NameMismatchError", "NameShapeError"} else 2
                 assert len(node.args) > index, (filename, node.lineno, name)
                 reason = node.args[index]
             parent: ast.AST = node
@@ -673,13 +673,13 @@ def test_operation_error_language(
 
 
 @pytest.mark.parametrize("output_format", ["human", "json"])
-def test_check_name_mismatch_reason_is_nested_message(
+def test_check_name_shape_mismatch_has_no_nested_reason(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     output_format: str,
 ) -> None:
-    """Translate the nested PI-N001 reason while preserving English findings and JSON."""
+    """Translate PI-N001 shape mismatches without a redundant nested reason."""
     from collections.abc import Sequence
     from datetime import UTC, datetime
 
@@ -690,10 +690,7 @@ def test_check_name_mismatch_reason_is_nested_message(
     init_project(tmp_path, "sample", "generic", [])
     monkeypatch.chdir(tmp_path)
     path = "assets/Tree_v1.png"
-    expected = (
-        "File name does not match the template {asset}_v{version}.{ext}: "
-        "'Tree_v1.png': does not match '{asset}_v{version}.{ext}'"
-    )
+    expected = "File name does not match the template {asset}_v{version}.{ext}"
     findings = check_paths(load(tmp_path).ruleset, [path])
     assert findings[0].message == expected
 
@@ -718,6 +715,12 @@ def test_check_name_mismatch_reason_is_nested_message(
         line = outputs[1][0].splitlines()[0]
         assert "PI-N001" in line and "Tree_v1.png" in line
         assert line == f"{path}: PI-N001 {render(findings[0].message, 'ja')}"
+        assert render(findings[0].message, "ja") == (
+            "ファイル名がテンプレート {asset}_v{version}.{ext} と不一致"
+        )
+        assert line == (
+            f"{path}: PI-N001 ファイル名がテンプレート {{asset}}_v{{version}}.{{ext}} と不一致"
+        )
         assert "does not match" not in line
 
 

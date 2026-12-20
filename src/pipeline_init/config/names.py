@@ -23,6 +23,10 @@ class NameMismatchError(ValueError):
     """A name or a set of values does not follow the rule."""
 
 
+class NameShapeError(NameMismatchError):
+    """The name has no match for the template shape at all; adds no detail beyond the template."""
+
+
 def _token_pattern(token: Token) -> str:
     if token.kind is TokenKind.NAME:
         pattern = DEFAULT_NAME_PATTERN if token.pattern is None else token.pattern
@@ -111,7 +115,7 @@ class NameRule:
             raise NameMismatchError(msg("names.invalid_name", name=repr(name), reason=reason))
         match = self.pattern.fullmatch(name)
         if match is None:
-            raise NameMismatchError(
+            raise NameShapeError(
                 msg("names.name_mismatch", name=repr(name), source=repr(self.template.source))
             )
         values: dict[str, str] = {}

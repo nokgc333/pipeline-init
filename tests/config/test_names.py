@@ -2,7 +2,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from pipeline_init.config.names import NameMismatchError, NameRule, NameRuleError
+import pipeline_init
+from pipeline_init.config.names import NameMismatchError, NameRule, NameRuleError, NameShapeError
 from pipeline_init.config.templates import parse_template
 from pipeline_init.config.tokens import Token, TokenKind
 
@@ -71,6 +72,24 @@ def test_parse_rejects_trailing_newline() -> None:
     # A newline is a control character, so it is refused before the pattern runs.
     with pytest.raises(NameMismatchError, match="not allowed on Windows: '\\\\n'"):
         example_rule().parse("chair_model_v003.blend\n")
+
+
+def test_shape_mismatch_preserves_public_error_message() -> None:
+    rule = NameRule.build(
+        template=parse_template(source="{asset}_v{version}.{ext}"),
+        tokens=(token for token in example_rule().tokens if token.name != "task"),
+    )
+    with pytest.raises(NameMismatchError) as error:
+        rule.parse("bad.png")
+    assert isinstance(error.value, NameShapeError)
+    assert str(error.value) == "'bad.png': does not match '{asset}_v{version}.{ext}'"
+
+
+def test_shape_error_is_internal_mismatch_subclass() -> None:
+    assert issubclass(NameShapeError, NameMismatchError)
+    assert "NameShapeError" not in pipeline_init.__all__
+    assert not hasattr(pipeline_init, "NameShapeError")
+    assert not hasattr(pipeline_init.api, "NameShapeError")
 
 
 @pytest.mark.parametrize("names, keyword, field", INVALID_BUILD_CASES)

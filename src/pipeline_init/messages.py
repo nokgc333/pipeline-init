@@ -31,6 +31,10 @@ CATALOG: dict[str, dict[str, str]] = {
         "en": "File name does not match the template {template}: {reason}",
         "ja": "ファイル名がテンプレート {template} と不一致: {reason}",
     },
+    "check.name_shape": {
+        "en": "File name does not match the template {template}",
+        "ja": "ファイル名がテンプレート {template} と不一致",
+    },
     "check.baselined": {"en": " [baselined]", "ja": " [ベースライン登録済み]"},
     "check.suggestion": {"en": "  suggestion: {path}", "ja": "  修正候補: {path}"},
     "check.summary": {"en": "{errors} errors", "ja": "{errors} 件のエラー"},

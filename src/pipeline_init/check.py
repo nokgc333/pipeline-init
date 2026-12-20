@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
-from pipeline_init.config.names import NameMismatchError
+from pipeline_init.config.names import NameMismatchError, NameShapeError
 from pipeline_init.config.rulesets import Ruleset, RulesetError
 from pipeline_init.config.tokens import TokenKind
 from pipeline_init.messages import msg
@@ -161,6 +161,15 @@ def _check_paths(
             continue
         try:
             rule.parse(name)
+        except NameShapeError:
+            findings.append(
+                Finding(
+                    "PI-N001",
+                    "error",
+                    path,
+                    msg("check.name_shape", template=rule.template.source),
+                )
+            )
         except NameMismatchError as error:
             findings.append(
                 Finding(
