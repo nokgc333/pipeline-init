@@ -482,9 +482,21 @@ CATALOG: dict[str, dict[str, str]] = {
     },
     "tokens.unsafe_token_pattern": {
         "en": "token {name}: pattern may take excessive time ({reason}); "
-        "rewrite it to avoid the risk described above",
+        "rewrite it to avoid that risk",
         "ja": "トークン {name}: パターンの処理に過大な時間がかかる可能性あり ({reason})。"
-        "上記の危険を避けるように書き直してください",
+        "この危険を避けるように書き直してください",
+    },
+    "tokens.pattern_consecutive_optional": {
+        "en": "consecutive optional elements in repetition",
+        "ja": "繰り返し内の連続する省略可能な要素",
+    },
+    "tokens.pattern_too_long": {
+        "en": "token {name}: pattern exceeds {maximum} characters",
+        "ja": "トークン {name}: パターンが {maximum} 文字を超過",
+    },
+    "tokens.pattern_too_deep": {
+        "en": "pattern nesting is too deep",
+        "ja": "パターンの入れ子が深すぎる",
     },
     "tokens.pattern_nested_repeat": {
         "en": "nested repetition",

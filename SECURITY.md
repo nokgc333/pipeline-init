@@ -36,31 +36,77 @@ file you name and never overwrites an existing path. Reports are in scope when t
 - `check --all` follows a symbolic link out of the project root.
 
 Glob pattern and path limits bound each single glob match, not total work from ruleset size
-or the link check in `check --all` on very deep directory chains. Token regular expressions
-reject the following shapes at load time:
+or the link check in `check --all` on very deep directory chains.
 
-- nested ambiguous repetition at the start of a repeated body, looking through optional,
-  empty-matching and zero-width leading elements (including conditional arms);
+Token `pattern` entries use Python `re`. TOML rulesets and Python-built tokens reject
+these shapes at load time:
+
+- nested ambiguous repetition at the start of a repeated body, seen through leading optional,
+  empty-matching and zero-width elements and fixed-count repeats;
+- two or more consecutive optional elements at the start of a repeated body; each nullable
+  element counts once, a fixed-count repeat of a nullable body counts its repetitions,
+  zero-width items are transparent, and counting stops at the first non-nullable element;
 - overlapping or empty alternatives inside repetition, conservatively requiring distinct
-  literal starts and comparing them with Unicode casefold when IGNORECASE occurs anywhere;
+  literal starts; when IGNORECASE appears globally or in any scope, starts overlap if Python
+  `re` matches either escaped literal against the other with IGNORECASE (rather than Unicode
+  casefold equality);
 - backreferences;
-- more than four unbounded non-possessive repeats anywhere in the tree, including branches.
+- more than four unbounded non-possessive repeats (`max == unlimited`) in one pattern,
+  including groups and branches;
+- patterns longer than 512 characters, after syntax compilation. A `RecursionError` during
+  structural analysis is converted to a localized rejection for excessive nesting.
 
-Fixed-count inner repeats such as `(?:\d{2})+` and `(?:[A-Z]{2}_)+[a-z]+` are accepted;
-`(a+){2}` is rejected. Atomic groups and possessive repeats are checked inside: `(a+)++` and
-`(?>a+)+` are accepted, but `(?:(?:a+)+b)++` and `(?>(a+)+b)` are rejected. Only the possessive
-repeat node's own body-start checks are exempt; an atomic group shields its inner repeat from
-being treated as a leading ambiguous repeat by an outside repeat.
+An ambiguous inner repeat has a maximum greater than one and different minimum and maximum.
+Fixed-count inner repeats such as `(?:\d{2})+` and `(?:[A-Z]{2}_)+[a-z]+` are accepted,
+while `(a+){2}` is rejected. `(?:a?a?)+`, `(?:a?b?)+`, `(?:[a-z]?[0-9]?)+` and
+`(?:(?:a?){2})+` are rejected, while `(?:a?)*`, `(?:(?:ab)?)+` and `(?:a?b)+` are accepted.
+Atomic groups and possessive repeats are checked inside for nested repeats and first-position
+rules. A possessive repeat's own body-start checks are exempt, and an atomic group shields its
+inner repeat from being treated as a leading ambiguous repeat by an outside repeat.
+The overlapping-alternatives check for an enclosing repeat does **not** descend inside atomic
+groups or possessive repeats: `(?:(?>a|ab)c)+` and `(?:(?:a|ab)*+c)+` are accepted.
+Repeats nested inside those constructs are still analyzed individually: `(a+)++` and
+`(?>a+)+` are accepted, but `(?:(?:a+)+b)++`, `(?>(a+)+b)` and `(?>(a|ab)*)+` are rejected.
 
-This best-effort check is not a proof of bounded matching time. It does not detect a repeated
-body whose first element overlaps a later repeat, such as `(?:[a-z][a-z0-9]*)+` and `(aa*)+`,
-or bounded optional repetition such as `(a?){25}a{25}`. These still take exponential time.
-Polynomial patterns remain possible too: four unbounded repeats in `a*a*a*a*b` are accepted,
-while five in `a*a*a*a*a*b` are rejected. The 255-byte name limit does not bound elapsed time.
-Known false positives are `(?:[a-z]+_)*[a-z]+`, `(?:\d+\.)*\d+` and `(?:foo|bar|baz)+`;
-rewrite them as `[a-z]+(?:_[a-z]+)*`, `\d+(?:\.\d+)*` and `(?:foo|ba[rz])+`, respectively.
-A crafted ruleset can still make a command slow. These limits are also described in
-docs/design.md; other ways to make a command hang remain in scope.
+This is a best-effort structural check, not a proof of bounded matching time. Known leaks include:
+
+- a repeated body whose first element overlaps a later optional or bounded repeat, or an
+  alternative of the next iteration: `(?:[a-z][a-z0-9]*)+`, `(aa*)+`, `(?:a[ab]?)+`,
+  `(?:ab?|b)+`, `(?:a\w{0,3})+` and `(?:[a-z][a-z0-9]{0,8})+`;
+- bounded optional repeats such as `(a?){25}a{25}` and a flat concatenation of 30 `a?` elements
+  followed by `a{30}`;
+- polynomial growth through bounded repeats, such as five concatenated `a{0,254}` elements:
+  the cap counts only unbounded repeats, and on a 255-byte name `{0,254}` behaves like `*`;
+- fixed outer counts multiplying inner repeats, such as `(?:.a*a*){3}b`.
+
+These accepted forms can still take seconds to effectively forever on names near the 255-byte
+limit. The name limit bounds input size, not elapsed time. Four unbounded repeats in
+`a*a*a*a*b` are accepted, while five in `a*a*a*a*a*b` exceed the cap.
+A review fuzzing run reported 15,151 generated patterns, 12,631 accepted and 25 accepted patterns
+slower than one second (about 0.2% of accepted patterns). This is a reported sample, not a bound
+or a benchmark reproduced by the regression tests. A linear-time matcher is planned after v1.0.
+
+Known false positives and accepted rewrites are:
+
+- `(?:[a-z]+_)*[a-z]+` → `[a-z]+(?:_[a-z]+)*`;
+- `(?:\d+\.)*\d+` → `\d+(?:\.\d+)*`;
+- `(?:foo|bar|baz)+` → `(?:foo|ba[rz])+`;
+- `[a-z]+(?:_(?:v|ver)\d+)*` → `[a-z]+(?:_v(?:er)?\d+)*` (the parser factors the
+  original shared prefix into an empty alternative);
+- `[a-z]+(?:_(?:lf|lt|rt))*` → `[a-z]+(?:_(?:l[ft]|rt))*`;
+- `[a-z]+(?:[A-Z][a-z]*|\d+)*` → `[a-z]+\d*+(?:[A-Z][a-z]*\d*+)*`;
+- `[a-z]+(?:_[a-z]+|\d+)*` → `[a-z]+\d*+(?:_[a-z]+\d*+)*`.
+
+Each rewrite was checked for acceptance and brute-force match equivalence on a small alphabet:
+respectively `ab_` through length 7, `01.` through length 7, `fobarz` through length 6,
+`aver_1` through length 7, `alftr_` through length 6, `abAB01` through length 6 and `ab_01`
+through length 6. These finite checks are not a proof for all inputs.
+Rulesets written for 0.1.0 containing a rejected shape must be rewritten before loading;
+acceptance does not guarantee bounded matching time.
+
+A crafted ruleset can still make a command slow or hang. Untrusted rulesets should not be run
+in CI without a time limit. These limits are also described in docs/design.md; other ways to
+make a command hang remain in scope.
 
 Out of scope:
 

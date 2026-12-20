@@ -7,11 +7,31 @@ import pytest
 
 from pipeline_init.config.rulesets import RulesetError, load_ruleset
 from pipeline_init.config.tokens import Token, TokenKind, token_pattern_risk
-from pipeline_init.messages import render
+from pipeline_init.messages import msg, render
 
 REJECTED = [
     pytest.param(pattern, id=name)
     for name, pattern in [
+        ("consecutive-capturing", r"(a?b?)+"),
+        ("consecutive-through-zero-width", r"(?:a?(?=b)b?)+"),
+        ("consecutive-through-empty", r"(?:a?()b?)+"),
+        ("consecutive-same", r"(?:a?a?)+"),
+        ("consecutive-distinct", r"(?:a?b?)+"),
+        ("consecutive-classes", r"(?:[a-z]?[0-9]?)+"),
+        ("consecutive-fixed", r"(?:(?:a?){2})+"),
+        ("optional-bounded", r"(?:a{0,2})+"),
+        ("ignorecase-dotless", r"(?i)(?:\u0131a|ia)+"),
+        ("ignorecase-dotted", r"(?i)(?:\u0130a|ia)+"),
+        ("nullable-capturing-anchor", r"(?:(^)a+)+"),
+        ("nullable-capturing-assertion", r"(?:((?=a))a+)+"),
+        ("nullable-anchor", r"(?:(?:^)a+)+"),
+        ("nullable-assertion", r"(?:(?:(?=a))a+)+"),
+        ("nullable-fixed", r"(?:(?:x?){2}a+)+"),
+        ("nullable-atomic", r"(?:(?>x?)a+)+"),
+        ("review-version-false-positive", r"[a-z]+(?:_(?:v|ver)\d+)*"),
+        ("review-direction-false-positive", r"[a-z]+(?:_(?:lf|lt|rt))*"),
+        ("review-camel-false-positive", r"[a-z]+(?:[A-Z][a-z]*|\d+)*"),
+        ("review-snake-number-false-positive", r"[a-z]+(?:_[a-z]+|\d+)*"),
         ("H1-optional-repeat", r"(?:(?:a+)?)+b"),
         ("H2-nullable-group", r"(?:(x?)a+)+"),
         ("H3-fixed-one", r"(?:(?:a+){1})+"),
@@ -80,6 +100,20 @@ REJECTED = [
 ACCEPTED = [
     pytest.param(pattern, id=name)
     for name, pattern in [
+        ("nonnullable-fixed-prefix", r"(?:(?:a?b){2})+"),
+        ("single-fixed-optional", r"(?:(?:a?){1})+"),
+        ("zero-width-only-fixed", r"(?:(?:^){2})+"),
+        ("optional-before-literal", r"(?:a?b)+"),
+        ("zero-count-branch", r"(?:a{0}b|ac)+"),
+        ("atomic-overlap-exempt", r"(?:(?>a|ab)c)+"),
+        ("possessive-overlap-exempt", r"(?:(?:a|ab)*+c)+"),
+        ("undetected-optional-overlap", r"(?:a[ab]?)+"),
+        ("undetected-next-iteration", r"(?:ab?|b)+"),
+        ("undetected-bounded-word", r"(?:a\w{0,3})+"),
+        ("undetected-bounded-class", r"(?:[a-z][a-z0-9]{0,8})+"),
+        ("undetected-flat-optionals", "a?" * 30 + "a{30}"),
+        ("undetected-bounded-polynomial", "a{0,254}" * 5),
+        ("undetected-fixed-outer-polynomial", r"(?:.a*a*){3}b"),
         ("undetected-later-repeat", r"(?:[a-z][a-z0-9]*)+"),
         ("undetected-literal-overlap", r"(aa*)+"),
         ("undetected-bounded-optional", r"(a?){25}a{25}"),
@@ -155,7 +189,11 @@ def test_reject_ruleset_pattern(tmp_path: Path, pattern: str) -> None:
     reason = token_pattern_risk(pattern)
     assert reason is not None
     assert render(reason, "ja") in localized
-    assert any(word in localized for word in ("後方参照", "入れ子の繰り返し", "選択肢", "4個"))
+    assert any(
+        word in localized
+        for word in ("後方参照", "入れ子の繰り返し", "選択肢", "4個", "連続する省略可能")
+    )
+    assert "この危険を避けるように書き直してください" in localized
 
 
 @pytest.mark.parametrize(
@@ -182,3 +220,53 @@ def test_rejection_precedes_matching(monkeypatch: pytest.MonkeyPatch, pattern: s
     with pytest.raises(ValueError, match="pattern may take excessive time"):
         token = Token("asset", TokenKind.NAME, pattern=pattern)
         token.matches("a" * 25 + "!")
+
+
+@pytest.mark.parametrize("length", [512, 513])
+def test_token_pattern_length(length: int) -> None:
+    pattern = "[a-z]" * (length // 5) + "a" * (length % 5)
+    assert len(pattern) == length
+    if length == 512:
+        assert Token("asset", TokenKind.NAME, pattern=pattern).pattern == pattern
+    else:
+        with pytest.raises(ValueError, match="512"):
+            Token("asset", TokenKind.NAME, pattern=pattern)
+
+
+def test_deep_pattern_within_length_limit() -> None:
+    pattern = "(?:" * 120 + "a" + ")" * 120
+    assert len(pattern) <= 512
+    try:
+        token = Token("asset", TokenKind.NAME, pattern=pattern)
+    except ValueError:
+        pass
+    else:
+        assert token.pattern == pattern
+
+
+def test_pattern_risk_recursion_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pipeline_init.config import tokens
+
+    tree: list[tuple[object, object]] = []
+    for _ in range(2000):
+        tree = [(tokens._Constants.SUBPATTERN, (None, 0, 0, tree))]
+    monkeypatch.setattr(tokens._Parser, "parse", lambda pattern: tree)
+    assert token_pattern_risk("a") == msg("tokens.pattern_too_deep")
+    reason = token_pattern_risk("a")
+    assert reason is not None
+    assert render(reason, "ja") == "パターンの入れ子が深すぎる"
+
+
+@pytest.mark.parametrize(
+    "pattern", [r"(?:a?a?)+", r"(?:a?b?)+", r"(?:[a-z]?[0-9]?)+", r"(?:(?:a?){2})+"]
+)
+def test_consecutive_optional_reason(pattern: str) -> None:
+    assert token_pattern_risk(pattern) == msg("tokens.pattern_consecutive_optional")
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [r"(?:(?:^)a+)+", r"(?:(?:(?=a))a+)+", r"(?:(?:x?){2}a+)+", r"(?:(?>x?)a+)+"],
+)
+def test_nullable_prefix_nested_repeat_reason(pattern: str) -> None:
+    assert token_pattern_risk(pattern) == msg("tokens.pattern_nested_repeat")
