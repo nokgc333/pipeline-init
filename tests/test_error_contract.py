@@ -32,8 +32,8 @@ def _assert_details(error: PipelineInitError, source: str, location: str) -> Non
     """Keep structured error attributes and their rendered prefix consistent."""
     assert error.source == source
     assert error.location == location
-    assert str(error)
-    assert str(error).startswith(f"{source}: {location}: ")
+    assert error.reason
+    assert str(error) == f"{source}: {location}: {error.reason}"
 
 
 def test_plan_outputs_error_details(monkeypatch: pytest.MonkeyPatch) -> None:
