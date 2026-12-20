@@ -481,10 +481,10 @@ CATALOG: dict[str, dict[str, str]] = {
         "ja": "{name}: 無効なパターン: {detail}",
     },
     "tokens.unsafe_token_pattern": {
-        "en": "token {name}: pattern may take exponential time ({reason}); "
-        "rewrite it without nested repetition or overlapping alternatives",
-        "ja": "トークン {name}: パターンの処理時間が指数的に増える可能性あり ({reason})。"
-        "入れ子の繰り返しや重なる選択肢を使わずに書き直してください",
+        "en": "token {name}: pattern may take excessive time ({reason}); "
+        "rewrite it to avoid the risk described above",
+        "ja": "トークン {name}: パターンの処理に過大な時間がかかる可能性あり ({reason})。"
+        "上記の危険を避けるように書き直してください",
     },
     "tokens.pattern_nested_repeat": {
         "en": "nested repetition",
@@ -493,6 +493,10 @@ CATALOG: dict[str, dict[str, str]] = {
     "tokens.pattern_alternatives": {
         "en": "overlapping or empty alternatives in repetition",
         "ja": "繰り返し内の重なる選択肢または空の選択肢",
+    },
+    "tokens.pattern_many_repeats": {
+        "en": "more than {maximum} unbounded repetitions",
+        "ja": "上限のない繰り返しが {maximum}個を超過",
     },
     "tokens.pattern_backreference": {
         "en": "backreference",

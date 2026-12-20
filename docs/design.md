@@ -168,21 +168,32 @@ Total work remains unbounded by these limits:
   chain took about 0.03 s at depth 100, 0.13 s at 200 and 0.8 s at 400 on one machine.
 - Cost grows with pattern count and ruleset size: about 2.2 s for 2000 distinct adversarial
   patterns against one 255-byte name on one machine; no aggregate work or ruleset-size limit exists.
-- Token `pattern` entries use Python `re`, with common exponential-backtracking shapes rejected
-  at load time for TOML rulesets and Python-built tokens. Rejected shapes are nested repetition
-  at the start of a repeated body (including bounded and lazy repeats), overlapping or empty
-  alternatives inside repetition, and backreferences. Leading optional elements, groups and
-  branches are inspected, as are assertions. Possessive repeats and atomic groups are exempt
-  from the repetition checks; backreferences inside them are still rejected.
-  This is a best-effort structural check, not a proof of bounded matching time: other polynomial
-  or exotic patterns remain possible. The 255-byte name limit bounds the input length, not
-  elapsed time. For example, `a*a*a*a*b` against 255 `a` characters took 0.152 s on one machine
-  (Python 3.11.14). Accepted CamelCase and snake_case patterns against failing 255-character
-  names took 0.000107 s and 0.000037 s respectively on that machine.
-  A known false positive is `(?:[a-z]+-)*[a-z]+`; rewrite it as `[a-z]+(?:-[a-z]+)*`.
-  Prefer distinct leading characters for repeated alternatives, or use possessive/atomic forms
-  such as `(a+)++` or `(?>a+)+` when their matching semantics fit the rule.
-  Rulesets written for 0.1.0 containing rejected shapes must now be rewritten before loading.
+- Token `pattern` entries use Python `re`. TOML rulesets and Python-built tokens reject
+  these shapes at load time: nested ambiguous repetition at the start of a repeated body,
+  overlapping or empty alternatives inside repetition, backreferences, and more than four
+  unbounded non-possessive repeats anywhere in the pattern (including groups and branches).
+  An ambiguous inner repeat has a maximum greater than one and different minimum and maximum;
+  fixed-count inner repeats such as `(?:\d{2})+` and `(?:[A-Z]{2}_)+[a-z]+` are accepted,
+  while `(a+){2}` is rejected. The first-position analysis looks through optional,
+  empty-matching and zero-width leading elements, including groups, assertions, anchors,
+  branches and both conditional arms. Alternatives must have distinct literal starts;
+  starts are compared using Unicode casefold if IGNORECASE appears globally or in any scope.
+  Atomic groups and possessive repeats are checked inside. A possessive repeat's own body-start
+  checks are exempt, and atomic groups prevent their inner repetition from counting as a
+  leading ambiguous repeat outside the group: `(a+)++` and `(?>a+)+` are accepted, but
+  `(?:(?:a+)+b)++` and `(?>(a+)+b)` are rejected.
+  This is a best-effort structural check, not a proof of bounded matching time.
+  It does not detect a repeated body whose first element overlaps a later repeat, such as
+  `(?:[a-z][a-z0-9]*)+` or `(aa*)+`, or bounded optional repetition such as `(a?){25}a{25}`.
+  These patterns still take exponential time. Other polynomial patterns also remain possible:
+  `a*a*a*a*b` is accepted, while `a*a*a*a*a*b` exceeds the four-repeat cap.
+  The 255-byte name limit bounds input length, not elapsed time.
+  Known false positives include `(?:[a-z]+_)*[a-z]+` (rewrite as `[a-z]+(?:_[a-z]+)*`),
+  `(?:\d+\.)*\d+` (rewrite as `\d+(?:\.\d+)*`), and `(?:foo|bar|baz)+`
+  (rewrite as `(?:foo|ba[rz])+`). Prefer distinct literal starts for repeated alternatives.
+  Rulesets written for 0.1.0 containing any of the rejected shapes, including more than four
+  unbounded non-possessive repeats, must be rewritten before loading; acceptance does not
+  guarantee bounded matching time.
 
 The former per-segment regular expressions could trigger polynomial backtracking with
 multiple `*` wildcards. An iterative wildcard matcher now remembers only the most recent star,

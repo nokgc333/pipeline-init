@@ -12,6 +12,37 @@ from pipeline_init.messages import render
 REJECTED = [
     pytest.param(pattern, id=name)
     for name, pattern in [
+        ("H1-optional-repeat", r"(?:(?:a+)?)+b"),
+        ("H2-nullable-group", r"(?:(x?)a+)+"),
+        ("H3-fixed-one", r"(?:(?:a+){1})+"),
+        ("H4-atomic", r"(?:(?>(a+)+b))"),
+        ("H4-possessive-plus", r"(?:(?:a+)+b)++"),
+        ("H4-possessive-star", r"(?:(?:a+)+b)*+c"),
+        ("H5-fixed-zero", r"(?:a{0}a+)+"),
+        ("H6-assert", r"(?:(?=a)a+)+"),
+        ("H6-assert-not", r"(?:(?!b)a+)+"),
+        ("H6-anchor", r"(?:^a+)+"),
+        ("H7-conditional", r"(x)?(?:(?(1)a+|a+))+"),
+        ("H8-global-ignorecase", r"(?i)(?:ab|Ab)+"),
+        ("H8-scoped-ignorecase", r"(?:ab|(?i:Ab))+"),
+        ("H8-scoped-prefix", r"(?:A|(?i:a)x)+"),
+        ("atomic-nested", r"(?>(a+)+)+"),
+        ("possessive-nested", r"(?:(a+)+)++"),
+        ("atomic-branches", r"(?>(a|ab)*)+"),
+        ("fixed-outer", r"(?:a+){2}"),
+        ("one-repeating-branch", r"(?:bc|a+)+"),
+        ("nullable-branch-prefix", r"(?:(?:x|())a+)+"),
+        ("nullable-conditional-prefix", r"(x)?(?:(?(1)b|)a+)+"),
+        ("conditional-risk", r"(x)?(?(1)b|(a+)+)"),
+        ("conditional-else-repeat", r"(x)?(?:(?(1)b|a+))+"),
+        ("conditional-overlap", r"(x)?(?:(?(1)ab|ac))+"),
+        ("five-unbounded", r"a*a*a*a*a*b"),
+        ("five-lazy", r"a*?a*?a*?a*?a*?b"),
+        ("five-in-branches", r"a*b*c*|d*e*"),
+        ("zero-width-overlap", r"(?:(?=a)ab|ac)+"),
+        ("known-snake-false-positive", r"(?:[a-z]+_)*[a-z]+"),
+        ("known-decimal-false-positive", r"(?:\d+\.)*\d+"),
+        ("known-foo-false-positive", r"(?:foo|bar|baz)+"),
         ("nested-plus", r"(a+)+"),
         ("nested-star", r"(a*)*"),
         ("word-space", r"(\w+\s?)+"),
@@ -49,6 +80,23 @@ REJECTED = [
 ACCEPTED = [
     pytest.param(pattern, id=name)
     for name, pattern in [
+        ("undetected-later-repeat", r"(?:[a-z][a-z0-9]*)+"),
+        ("undetected-literal-overlap", r"(aa*)+"),
+        ("undetected-bounded-optional", r"(a?){25}a{25}"),
+        ("rewritten-snake", r"[a-z]+(?:_[a-z]+)*"),
+        ("rewritten-decimal", r"\d+(?:\.\d+)*"),
+        ("rewritten-alternatives", r"(?:foo|ba[rz])+"),
+        ("fixed-branch-start", r"(?:a{2}b|cd)+"),
+        ("atomic-branch-start", r"(?:(?>ab)|cd)+"),
+        ("empty-group-branch-start", r"(?:()ab|cd)+"),
+        ("fixed-inner", r"(?:\d{2})+"),
+        ("fixed-inner-separated", r"(?:[A-Z]{2}_)+[a-z]+"),
+        ("zero-fixed-inner", r"(?:a{0}b)+"),
+        ("four-unbounded", r"a*a*a*a*b"),
+        ("possessive-not-counted", r"a*+a*+a*+a*+a*+b"),
+        ("ignorecase-distinct", r"(?i)(?:ab|cd)+"),
+        ("scoped-ignorecase-distinct", r"(?:ab|(?i:Cd))+"),
+        ("zero-width-distinct", r"(?:(?=a)ab|cd)+"),
         ("alphanumeric", r"[A-Za-z0-9]+"),
         ("bounded", r"[a-z]{2,8}"),
         ("optional", r"(?:abc)?"),
@@ -60,9 +108,6 @@ ACCEPTED = [
         ("unrepeated-branches", r"(foo|bar)"),
         ("possessive", r"(a+)++"),
         ("atomic", r"(?>a+)+"),
-        ("atomic-nested", r"(?>(a+)+)+"),
-        ("possessive-nested", r"(?:(a+)+)++"),
-        ("atomic-branches", r"(?>(a|ab)*)+"),
         ("possessive-branches", r"(?:a|ab)*+"),
         ("grouped-distinct-branches", r"(?:(a)b|(c)d)*"),
         ("optional-group", r"(?:(?:ab)?)+"),
@@ -82,7 +127,7 @@ ACCEPTED = [
 @pytest.mark.parametrize("pattern", REJECTED)
 def test_reject_token_pattern(pattern: str) -> None:
     assert token_pattern_risk(pattern) is not None
-    with pytest.raises(ValueError, match="token asset: pattern may take exponential time"):
+    with pytest.raises(ValueError, match="token asset: pattern may take excessive time"):
         Token("asset", TokenKind.NAME, pattern=pattern)
 
 
@@ -105,8 +150,12 @@ def test_reject_ruleset_pattern(tmp_path: Path, pattern: str) -> None:
         load_ruleset(path)
     assert caught.value.source == str(path)
     assert caught.value.location == "tokens.asset"
-    assert "token asset: pattern may take exponential time" in str(caught.value)
-    assert "繰り返し" in render(caught.value.reason, "ja")
+    assert "token asset: pattern may take excessive time" in str(caught.value)
+    localized = render(caught.value.reason, "ja")
+    reason = token_pattern_risk(pattern)
+    assert reason is not None
+    assert render(reason, "ja") in localized
+    assert any(word in localized for word in ("後方参照", "入れ子の繰り返し", "選択肢", "4個"))
 
 
 @pytest.mark.parametrize(
@@ -124,11 +173,12 @@ def test_realistic_pattern_time(pattern: str, value: str) -> None:
     assert perf_counter() - start < 0.5
 
 
-def test_rejection_precedes_matching(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("pattern", REJECTED)
+def test_rejection_precedes_matching(monkeypatch: pytest.MonkeyPatch, pattern: str) -> None:
     def unexpected_match(self: Token, value: str) -> bool:
         pytest.fail(f"Rejected pattern must never match a {len(value)}-character value")
 
     monkeypatch.setattr(Token, "matches", unexpected_match)
-    with pytest.raises(ValueError, match="pattern may take exponential time"):
-        token = Token("asset", TokenKind.NAME, pattern="(a+)+")
+    with pytest.raises(ValueError, match="pattern may take excessive time"):
+        token = Token("asset", TokenKind.NAME, pattern=pattern)
         token.matches("a" * 25 + "!")

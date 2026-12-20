@@ -5,7 +5,7 @@ In {asset}_{task}_v{version}.{ext}, the tokens are asset, task, version, and ext
 
 import enum
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from importlib import import_module
 from typing import Any
@@ -36,80 +36,147 @@ _Pattern = Sequence[tuple[Any, Any]]
 _REPEATS = {_Constants.MAX_REPEAT, _Constants.MIN_REPEAT}
 
 
-def _starts_with_repeat(tree: _Pattern) -> bool:
+_ALL_REPEATS = _REPEATS | {_Constants.POSSESSIVE_REPEAT}
+_ZERO_WIDTH = {_Constants.ASSERT, _Constants.ASSERT_NOT, _Constants.AT}
+MAX_UNBOUNDED_REPEATS = 4
+
+
+def _children(operation: Any, argument: Any) -> list[_Pattern]:
+    if operation in _ALL_REPEATS:
+        return [argument[2]]
+    if operation == _Constants.SUBPATTERN:
+        return [argument[3]]
+    if operation == _Constants.ATOMIC_GROUP:
+        return [argument]
+    if operation == _Constants.BRANCH:
+        return list(argument[1])
+    if operation in {_Constants.ASSERT, _Constants.ASSERT_NOT}:
+        return [argument[1]]
+    if operation == _Constants.GROUPREF_EXISTS:
+        return [argument[1], argument[2] or []]
+    return []
+
+
+def _nullable(tree: _Pattern) -> bool:
     for operation, argument in tree:
-        if operation in _REPEATS:
-            minimum, maximum, _ = argument
-            if maximum > 1:
-                return True
-            if minimum == 0 and maximum == 1:
+        if operation in _ZERO_WIDTH:
+            continue
+        if operation in _ALL_REPEATS:
+            if argument[0] == 0 or _nullable(argument[2]):
                 continue
-        if operation == _Constants.SUBPATTERN:
-            return _starts_with_repeat(argument[3])
-        if operation == _Constants.BRANCH:
-            return any(_starts_with_repeat(branch) for branch in argument[1])
+        elif operation in {_Constants.SUBPATTERN, _Constants.ATOMIC_GROUP}:
+            if _nullable(_children(operation, argument)[0]):
+                continue
+        elif operation in {_Constants.BRANCH, _Constants.GROUPREF_EXISTS} and any(
+            _nullable(child) for child in _children(operation, argument)
+        ):
+            continue
         return False
+    return True
+
+
+def _first_positions(tree: _Pattern) -> Iterator[tuple[Any, Any]]:
+    for operation, argument in tree:
+        if operation in _ZERO_WIDTH or (operation in _ALL_REPEATS and argument[1] == 0):
+            continue
+        yield operation, argument
+        if not _nullable([(operation, argument)]):
+            break
+
+
+def _starts_with_repeat(tree: _Pattern) -> bool:
+    for operation, argument in _first_positions(tree):
+        if operation in _REPEATS:
+            minimum, maximum, body = argument
+            if maximum > 1 and minimum != maximum:
+                return True
+            if _starts_with_repeat(body):
+                return True
+        elif operation in {
+            _Constants.SUBPATTERN,
+            _Constants.BRANCH,
+            _Constants.GROUPREF_EXISTS,
+        } and any(_starts_with_repeat(child) for child in _children(operation, argument)):
+            return True
     return False
 
 
 def _literal_start(tree: _Pattern) -> int | None:
-    for operation, argument in tree:
+    for operation, argument in _first_positions(tree):
         if operation == _Constants.SUBPATTERN:
-            return _literal_start(argument[3])
-        if operation == _Constants.LITERAL:
+            body = argument[3]
+        elif operation in _ALL_REPEATS and argument[0] == argument[1]:
+            body = argument[2]
+        elif operation == _Constants.ATOMIC_GROUP:
+            body = argument
+        elif operation == _Constants.LITERAL:
             return int(argument)
-        return None
+        else:
+            return None
+        literal = _literal_start(body)
+        if literal is not None or not _nullable(body):
+            return literal
     return None
 
 
-def _overlapping_alternatives(tree: _Pattern) -> bool:
+def _overlapping_alternatives(tree: _Pattern, *, ignorecase: bool) -> bool:
     for operation, argument in tree:
-        if operation == _Constants.SUBPATTERN:
-            if _overlapping_alternatives(argument[3]):
+        children = _children(operation, argument)
+        if operation in {_Constants.BRANCH, _Constants.GROUPREF_EXISTS}:
+            starts = [_literal_start(child) for child in children]
+            if None in starts:
                 return True
-        elif operation == _Constants.BRANCH:
-            starts = [_literal_start(branch) for branch in argument[1]]
-            if None in starts or len(set(starts)) != len(starts):
+            literals = [chr(start) for start in starts if start is not None]
+            if ignorecase:
+                literals = [literal.casefold() for literal in literals]
+            if len(set(literals)) != len(literals):
                 return True
+        if operation not in {_Constants.ATOMIC_GROUP, _Constants.POSSESSIVE_REPEAT} and any(
+            _overlapping_alternatives(child, ignorecase=ignorecase) for child in children
+        ):
+            return True
     return False
 
 
-def _pattern_risk(tree: _Pattern, *, atomic: bool = False) -> str | None:
+def _pattern_risk(tree: _Pattern, *, ignorecase: bool) -> str | None:
     for operation, argument in tree:
-        children: list[_Pattern] = []
-        child_atomic = atomic
         if operation == _Constants.GROUPREF:
             return msg("tokens.pattern_backreference")
-        if operation in _REPEATS or operation == _Constants.POSSESSIVE_REPEAT:
-            _, maximum, body = argument
-            child_atomic = atomic or operation == _Constants.POSSESSIVE_REPEAT
-            if not child_atomic and maximum > 1:
-                if _starts_with_repeat(body):
-                    return msg("tokens.pattern_nested_repeat")
-                if _overlapping_alternatives(body):
-                    return msg("tokens.pattern_alternatives")
-            children = [body]
-        elif operation == _Constants.ATOMIC_GROUP:
-            children = [argument]
-            child_atomic = True
-        elif operation == _Constants.SUBPATTERN:
-            children = [argument[3]]
-        elif operation == _Constants.BRANCH:
-            children = argument[1]
-        elif operation in {_Constants.ASSERT, _Constants.ASSERT_NOT}:
-            children = [argument[1]]
-        elif operation == _Constants.GROUPREF_EXISTS:
-            children = [argument[1], argument[2] or []]
-        for child in children:
-            reason = _pattern_risk(child, atomic=child_atomic)
+        if operation in _REPEATS and argument[1] > 1:
+            body = argument[2]
+            if _starts_with_repeat(body):
+                return msg("tokens.pattern_nested_repeat")
+            if _overlapping_alternatives(body, ignorecase=ignorecase):
+                return msg("tokens.pattern_alternatives")
+        for child in _children(operation, argument):
+            reason = _pattern_risk(child, ignorecase=ignorecase)
             if reason is not None:
                 return reason
     return None
 
 
+def _walk(tree: _Pattern) -> Iterator[tuple[Any, Any]]:
+    for operation, argument in tree:
+        yield operation, argument
+        for child in _children(operation, argument):
+            yield from _walk(child)
+
+
 def token_pattern_risk(pattern: str) -> str | None:
     """Return a localized reason for common backtracking hazards in a valid regex."""
-    return _pattern_risk(_Parser.parse(pattern))
+    tree = _Parser.parse(pattern)
+    nodes = list(_walk(tree))
+    unbounded = sum(
+        operation in _REPEATS and argument[1] == _Constants.MAXREPEAT
+        for operation, argument in nodes
+    )
+    if unbounded > MAX_UNBOUNDED_REPEATS:
+        return msg("tokens.pattern_many_repeats", maximum=MAX_UNBOUNDED_REPEATS)
+    ignorecase = bool(tree.state.flags & re.IGNORECASE) or any(
+        operation == _Constants.SUBPATTERN and argument[1] & re.IGNORECASE
+        for operation, argument in nodes
+    )
+    return _pattern_risk(tree, ignorecase=ignorecase)
 
 
 def windows_segment_reason(segment: str) -> str | None:

@@ -37,11 +37,30 @@ file you name and never overwrites an existing path. Reports are in scope when t
 
 Glob pattern and path limits bound each single glob match, not total work from ruleset size
 or the link check in `check --all` on very deep directory chains. Token regular expressions
-reject common exponential-backtracking shapes at load time, including nested repetition,
-overlapping alternatives in repetition, and backreferences. This best-effort check is not a
-proof of bounded matching time; polynomial and exotic patterns can remain despite the
-255-byte name limit. A crafted ruleset can still make a command slow. These are known limits
-described in docs/design.md; other ways to make a command hang remain in scope.
+reject the following shapes at load time:
+
+- nested ambiguous repetition at the start of a repeated body, looking through optional,
+  empty-matching and zero-width leading elements (including conditional arms);
+- overlapping or empty alternatives inside repetition, conservatively requiring distinct
+  literal starts and comparing them with Unicode casefold when IGNORECASE occurs anywhere;
+- backreferences;
+- more than four unbounded non-possessive repeats anywhere in the tree, including branches.
+
+Fixed-count inner repeats such as `(?:\d{2})+` and `(?:[A-Z]{2}_)+[a-z]+` are accepted;
+`(a+){2}` is rejected. Atomic groups and possessive repeats are checked inside: `(a+)++` and
+`(?>a+)+` are accepted, but `(?:(?:a+)+b)++` and `(?>(a+)+b)` are rejected. Only the possessive
+repeat node's own body-start checks are exempt; an atomic group shields its inner repeat from
+being treated as a leading ambiguous repeat by an outside repeat.
+
+This best-effort check is not a proof of bounded matching time. It does not detect a repeated
+body whose first element overlaps a later repeat, such as `(?:[a-z][a-z0-9]*)+` and `(aa*)+`,
+or bounded optional repetition such as `(a?){25}a{25}`. These still take exponential time.
+Polynomial patterns remain possible too: four unbounded repeats in `a*a*a*a*b` are accepted,
+while five in `a*a*a*a*a*b` are rejected. The 255-byte name limit does not bound elapsed time.
+Known false positives are `(?:[a-z]+_)*[a-z]+`, `(?:\d+\.)*\d+` and `(?:foo|bar|baz)+`;
+rewrite them as `[a-z]+(?:_[a-z]+)*`, `\d+(?:\.\d+)*` and `(?:foo|ba[rz])+`, respectively.
+A crafted ruleset can still make a command slow. These limits are also described in
+docs/design.md; other ways to make a command hang remain in scope.
 
 Out of scope:
 
