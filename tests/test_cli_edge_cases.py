@@ -46,7 +46,11 @@ def _directory_link(path: Path, destination: Path) -> None:
 def test_cli_check_honours_exception_with_expiry(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Apply an unexpired exception when check obtains the current date itself."""
+    """Apply an exception that is unexpired only on the date check itself obtains.
+
+    The expiry lies between the fake date and any real date from now on, so the exception is
+    applied only when the CLI reads its date through the patched name.
+    """
 
     class FixedDate(date):
         @classmethod
@@ -56,7 +60,7 @@ def test_cli_check_honours_exception_with_expiry(
     monkeypatch.setattr(import_module("pipeline_init.cli"), "date", FixedDate)
     (project / "pipeline-exceptions.toml").write_text(
         '[[exception]]\npath = "assets/Bad.fbx"\nrule = "PI-N001"\nreason = "legacy"\n'
-        'approver = "TA"\nexpires = 2999-01-01\n',
+        'approver = "TA"\nexpires = 2026-06-01\n',
         encoding="utf-8",
     )
     assert main(["check", "assets/Bad.fbx"]) == 0
