@@ -64,7 +64,7 @@ class Ruleset:
 
     def is_excluded_tree(self, path: str) -> bool:
         """Return True if the path or one of its parent folders matches an exclusion pattern."""
-        parts = _glob_path_parts(path)
+        parts = _glob_path_parts(path, leading_only=True)
         if parts is None:
             return False
         return any(
@@ -160,16 +160,23 @@ def glob_matches(pattern: _Glob, path: str) -> bool:
     return _glob_matches(pattern, parts)
 
 
-def _glob_path_parts(path: str) -> list[str] | None:
-    """Split paths within the UTF-8 matching limits, or return None for oversized paths."""
-    if len(path) > MAX_PATH_BYTES:
+def _glob_path_parts(path: str, *, leading_only: bool = False) -> list[str] | None:
+    """Return bounded path segments, optionally keeping the valid leading run."""
+    if not leading_only and len(path) > MAX_PATH_BYTES:
         return None
-    encoded = path.encode("utf-8", errors="surrogatepass")
-    if len(encoded) > MAX_PATH_BYTES:
-        return None
-    if any(len(segment) > MAX_SEGMENT_BYTES for segment in encoded.split(b"/")):
-        return None
-    return path.split("/")
+    try:
+        encoded = path.encode("utf-8", errors="surrogateescape")
+    except UnicodeEncodeError:
+        encoded = path.encode("utf-8", errors="surrogatepass")
+    parts: list[str] = []
+    total = 0
+    for index, (part, segment) in enumerate(zip(path.split("/"), encoded.split(b"/"), strict=True)):
+        size = len(segment)
+        total += size + (index > 0)
+        if size > MAX_SEGMENT_BYTES or total > MAX_PATH_BYTES:
+            return parts if leading_only and parts else None
+        parts.append(part)
+    return parts
 
 
 def _glob_matches(glob: _Glob, parts: list[str], *, any_prefix: bool = False) -> bool:

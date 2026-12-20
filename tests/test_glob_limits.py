@@ -4,6 +4,7 @@ import io
 import json
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
 
@@ -11,6 +12,7 @@ import pytest
 
 from config.test_exceptions import VALID as VALID_EXCEPTION
 from config.test_rulesets import VALID as VALID_RULESET
+from pipeline_init.check import check_paths
 from pipeline_init.cli import main
 from pipeline_init.config.exceptions import load_exceptions
 from pipeline_init.config.project import ConfigError
@@ -20,6 +22,7 @@ from pipeline_init.config.rulesets import (
     compile_glob,
     glob_matches,
     glob_validation_reason,
+    load_bundled_ruleset,
     load_ruleset,
 )
 from pipeline_init.init import render_config
@@ -68,7 +71,12 @@ def test_glob_length_checked_before_syntax() -> None:
 
 
 @pytest.fixture(params=["glob", "exclude", "tree"])
-def matches(request: pytest.FixtureRequest) -> Callable[[str], bool]:
+def entry(request: pytest.FixtureRequest) -> str:
+    return str(request.param)
+
+
+@pytest.fixture
+def matches(entry: str) -> Callable[[str], bool]:
     """Exercise every public matching entry point with an all-paths glob."""
     ruleset = Ruleset("test", "1.0.0", (), {}, exclude=("**",))
 
@@ -80,7 +88,7 @@ def matches(request: pytest.FixtureRequest) -> Callable[[str], bool]:
         "exclude": ruleset.is_excluded,
         "tree": ruleset.is_excluded_tree,
     }
-    return matchers[request.param]
+    return matchers[entry]
 
 
 @pytest.mark.parametrize(
@@ -104,8 +112,12 @@ def matches(request: pytest.FixtureRequest) -> Callable[[str], bool]:
         ),
     ],
 )
-def test_glob_path_limits(matches: Callable[[str], bool], path: str, expected: bool) -> None:
+def test_glob_path_limits(
+    matches: Callable[[str], bool], path: str, expected: bool, entry: str
+) -> None:
     """Count total path and individual segment lengths in UTF-8 bytes at all entries."""
+    if entry == "tree" and "/" in path:
+        expected = True
     assert matches(path) is expected
 
 
@@ -115,10 +127,55 @@ def test_glob_surrogate_paths(matches: Callable[[str], bool], surrogate: str) ->
     assert matches(f"bad{surrogate}.txt")
 
 
-def test_excluded_parent_does_not_hide_oversized_path() -> None:
-    """Validate the entire path before accepting an excluded ancestor."""
-    ruleset = Ruleset("test", "1.0.0", (), {}, exclude=("backup",))
-    assert not ruleset.is_excluded_tree("backup/" + "a" * 256)
+@pytest.mark.parametrize(
+    ("pattern", "path", "expected"),
+    [
+        ("backup", "backup/" + "a" * 256, True),
+        ("backup", "backup/x/" + "a" * 256 + "/f.txt", True),
+        ("backup", "backup/" + "x/" * 3000, True),
+        ("backup/x", "backup/x/" + "a" * 256, True),
+        ("backup/y", "backup/x/" + "a" * 256, False),
+        ("**", "a" * 256 + "/backup", False),
+        ("backup", "a" * 256 + "/backup", False),
+        ("a*", "x/" + "a" * 256, False),
+        ("backup", "x/" + "a" * 256 + "/backup", False),
+        ("backup", "/".join(["a" * 255] * 16 + ["backup"]), False),
+        ("backup", "/".join(["backup"] + ["a" * 255] * 16), True),
+        ("**/aa", "/".join(["a" * 255] * 15 + ["a" * 254, "aa"]), False),
+        ("**/a", "/".join(["x" * 255] * 15 + ["x" * 254, "a"]), True),
+        ("あ", "あ/" + "あ" * 86 + "/backup", True),
+    ],
+)
+def test_excluded_tree_uses_bounded_leading_segments(
+    pattern: str, path: str, expected: bool
+) -> None:
+    ruleset = Ruleset("test", "1.0.0", (), {}, exclude=(pattern,))
+    assert ruleset.is_excluded_tree(path) is expected
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("\udce9" * 90, True),
+        ("\udce9" * 255, True),
+        ("\udce9" * 256, False),
+        ("a" * 252 + "\ud800", True),
+        ("a" * 253 + "\ud800", False),
+    ],
+)
+def test_glob_surrogate_byte_limits(
+    matches: Callable[[str], bool], path: str, expected: bool
+) -> None:
+    assert matches(path) is expected
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["backup/" + "a" * 256, "backup/x/" + "a" * 256 + "/f.txt"],
+)
+def test_check_keeps_excluded_parent_for_oversized_descendants(path: str) -> None:
+    ruleset = replace(load_bundled_ruleset("generic"), exclude=("backup",))
+    assert check_paths(ruleset, [path]) == []
 
 
 @pytest.mark.parametrize("entry", ["glob", "exclude"])

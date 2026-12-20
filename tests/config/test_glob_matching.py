@@ -10,7 +10,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from pipeline_init.config.rulesets import Ruleset, compile_glob, glob_matches
+from pipeline_init.config.rulesets import Ruleset, _segment_matches, compile_glob, glob_matches
 
 _RegexGlob = tuple[re.Pattern[str] | None, ...]
 
@@ -108,7 +108,7 @@ def _measure_match(mode: str, pattern: str, path: str) -> float:
             "aa/" * 1282 + "a" * 250,
             id="eight-stars-4096-byte-path",
         ),
-        pytest.param("a*" * 200 + "b", "a" * 4096, id="200-stars-4096-name"),
+        pytest.param("a*" * 200 + "b", "a" * 255, id="200-stars-255-name"),
     ],
 )
 def test_adversarial_glob_under_one_second(mode: str, pattern: str, path: str) -> None:
@@ -179,3 +179,17 @@ def test_unicode_is_matched_without_normalization(pattern: str, path: str, expec
     ruleset = Ruleset("custom", "1.0.0", (), {}, exclude=(pattern,))
     assert ruleset.is_excluded(path) is expected
     assert ruleset.is_excluded_tree(path + "/child") is expected
+
+
+@pytest.mark.parametrize(
+    ("pattern", "text", "expected"),
+    [
+        pytest.param("a*" * 200 + "b", "a" * 4096, False, id="200-stars-4096-name"),
+        pytest.param("?" * 200 + "*", "a" * 4096, True, id="200-questions-4096-name"),
+        pytest.param("*" * 200 + "?", "a" * 4096, True, id="200-stars-question-4096-name"),
+    ],
+)
+def test_large_segment_matcher(pattern: str, text: str, expected: bool) -> None:
+    started = perf_counter()
+    assert _segment_matches(pattern, text) is expected
+    assert perf_counter() - started < 1.0

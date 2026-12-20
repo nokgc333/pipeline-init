@@ -142,21 +142,28 @@ it returns `None` when no rule applies.
 `exclude` contains project-relative POSIX globs. `*` and `?` match within a segment;
 a whole-segment `**` matches zero or more segments. Patterns without `/` match at any depth.
 Matching is case-sensitive and covers the whole supplied path.
-`is_excluded(path)` queries these rules; filesystem checking remains planned.
-Matching has no exponential or high-degree backtracking. Within one segment the cost is at most
-the product of the segment length and the pattern segment length, and across segments it grows
-with the number of path segments times the number of pattern segments.
-Ruleset exclusions and exception path globs are limited to 1024 characters at load time.
-At the matching entry points, paths longer than 4096 UTF-8 bytes in total or containing a
-segment longer than 255 UTF-8 bytes never match a glob, so they cannot be excluded or have
-an exception applied. These limits bound the inputs to each match, including the product
-of segment length and pattern segment length. Total cost still grows with the number of
-patterns and with path depth times pattern segments. There is no aggregate matching-work
-or ruleset-size limit, so total work remains unbounded as ruleset size grows.
-Figures from one machine (macOS, arm64, Python 3.11), worst cases found under these limits: about
-1.5 ms for one pattern against one segment; about 135 ms for a path of 2048 one-character
-segments (4095 bytes) against a 1024-character pattern such as `**/?` repeated; and about 2.8 s for
-2000 adversarial patterns (about 280 KB of ruleset) against one 255-byte name.
+`is_excluded(path)` queries these rules; `is_excluded_tree(path)` also tests parent prefixes.
+Matching has no exponential or high-degree backtracking: within a segment its cost is at most
+the product of text and pattern lengths, and across segments it grows with path segments times
+pattern segments. Exclusion and exception globs are limited to 1024 characters at load time.
+Matching uses at most 4096 bytes per path and 255 bytes per segment (UTF-8 with surrogateescape,
+falling back to surrogatepass for other lone surrogates). Oversized paths never match
+`is_excluded` or exception globs. Tree exclusions test the longest leading run within both limits,
+stopping before the first oversized segment or total-length overflow, so excluded parents still apply.
+These limits bound each single glob match, not total work. Measurements on one machine
+(macOS, arm64, Python 3.11): about 1.9 ms for `"?*" + "a"*100 + "?b"` against
+`"a"*254 + "b"`; about 225 ms for 2047 segments against `"**/" + "?/"*510 + "?"` (1024 characters).
+Total work remains unbounded by these limits:
+
+- `check --all` tests each directory's whole relative path in
+  [scan.py](../src/pipeline_init/scan.py), costing roughly depth squared times pattern segments
+  for a deep chain: about 4.1 s for depth 460 against one 1 KB pattern on one machine.
+- Cost grows with pattern count and ruleset size: about 2.2 s for 2000 distinct adversarial
+  patterns against one 255-byte name on one machine; no aggregate work or ruleset-size limit exists.
+- Token `pattern` entries are Python regular expressions compiled with `re`, outside these limits.
+  `(a+)+` against 25 `a` characters followed by `!` took about 1.0 s on one machine;
+  its failing-match cost grows exponentially.
+
 The former per-segment regular expressions could trigger polynomial backtracking with
 multiple `*` wildcards. An iterative wildcard matcher now remembers only the most recent star,
 and consecutive stars within a segment collapse at compile time.
