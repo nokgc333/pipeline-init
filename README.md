@@ -35,9 +35,11 @@ Run these commands from a scratch directory where `sample-game` does not exist.
 
 ```sh
 uvx pipeline-init init sample-game --name sample-game --ruleset game-ue --dcc unreal
-cat sample-game/pipeline.toml
+cd sample-game
+uvx pipeline-init check assets/props/Tree_Model_v3.blend
 ```
-The `init` output below is trimmed. The following block is the created configuration.
+
+The `init` output is trimmed here:
 
 ```text
 created sample-game
@@ -45,6 +47,18 @@ created sample-game/assets
 ...
 created sample-game/pipeline.toml
 ```
+
+The `check` command finds the badly named file, prints a suggestion, and exits with code `1`.
+Only file names are checked, so the file does not need to exist:
+
+```text
+assets/props/Tree_Model_v3.blend: PI-N001 File name does not match the template {asset}_{task}_v{version}.{ext}: 'Tree_Model_v3.blend': does not match '{asset}_{task}_v{version}.{ext}'
+  suggestion: assets/props/tree_model_v003.blend
+1 errors
+```
+
+Use the suggested name and the same command prints `No problems found` with exit code `0`.
+The configuration that `init` created is `sample-game/pipeline.toml`:
 
 ```toml
 [pipeline]

@@ -34,9 +34,11 @@ Houdini・Unreal Engine・Blenderのアダプターを同梱し、外部アダ�
 
 ```sh
 uvx pipeline-init init sample-game --name sample-game --ruleset game-ue --dcc unreal
-cat sample-game/pipeline.toml
+cd sample-game
+uvx pipeline-init check assets/props/Tree_Model_v3.blend
 ```
-以下は `init` の出力の抜粋。その次のブロックが作成された設定。
+
+以下は `init` の出力の抜粋:
 
 ```text
 created sample-game
@@ -44,6 +46,18 @@ created sample-game/assets
 ...
 created sample-game/pipeline.toml
 ```
+
+`check` は、名前が規則に合わないファイルを見つけ、修正案を表示して、終了コード `1` で終わる。
+確認するのはファイル名だけなので、ファイルは存在しなくてよい:
+
+```text
+assets/props/Tree_Model_v3.blend: PI-N001 File name does not match the template {asset}_{task}_v{version}.{ext}: 'Tree_Model_v3.blend': does not match '{asset}_{task}_v{version}.{ext}'
+  suggestion: assets/props/tree_model_v003.blend
+1 errors
+```
+
+修正案の名前で同じコマンドを実行すると、`No problems found` が表示され、終了コードは `0` になる。
+`init` が作成した設定は `sample-game/pipeline.toml`:
 
 ```toml
 [pipeline]
