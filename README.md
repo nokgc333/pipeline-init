@@ -471,7 +471,9 @@ If a custom ruleset's `[placement]` covers `houdini`, `Config`, `Content`, or `b
 exclude = ["Config/**", "houdini/**", "blender/**", "Content/**"]
 ```
 
-Generated files are **not yet verified inside the real DCCs**; the author's checks are pending.
+The Houdini package was checked with Houdini 22.0.508's `hython`: `JOB` and `PIPELINE_INIT_PROJECT` resolve to
+the project root, also after the project is moved. The Unreal Engine and Blender outputs, Houdini 20.5, and a
+Houdini GUI session are **not yet verified inside the real DCCs**; the author's checks are pending.
 See [the manual adapter output check](docs/dcc-check.md#adapter-output-check).
 
 `init` refuses existing output paths. `--dry-run` previews the same ordered writes.

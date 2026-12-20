@@ -467,7 +467,9 @@ CLIと同じPython環境にパッケージをインストールし、`--dcc dumm
 exclude = ["Config/**", "houdini/**", "blender/**", "Content/**"]
 ```
 
-生成ファイルは **実際のDCC内では未検証**。作者による確認待ち。
+Houdini のパッケージは Houdini 22.0.508 の `hython` で確認済み。`JOB` と `PIPELINE_INIT_PROJECT` は
+プロジェクトの根を指し、プロジェクトを動かしたあとも追従する。Unreal Engine と Blender の出力、Houdini 20.5、
+Houdini の GUI は **実際のDCC内では未検証**。作者による確認待ち。
 [アダプター出力の手動確認](docs/dcc-check.md#adapter-output-check)を参照。
 
 `init` は既存の出力先を拒否し、`--dry-run` は同じ順序の作成予定を表示する。

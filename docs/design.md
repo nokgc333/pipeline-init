@@ -349,7 +349,9 @@ Unreal and Blender include `format` and `version = "1.0"`; Houdini uses its nati
   folders mapping libraries/textures to project-relative paths. A tool or add-on reads these
   defaults; no startup script is generated and nothing executes in Blender.
 
-Generated files remain unverified in real DCCs; the author's manual checks are pending.
+The Houdini package was checked with Houdini 22.0.508's `hython` (`JOB` and `PIPELINE_INIT_PROJECT` resolve to the
+project root, also after moving the project). The other generated files, Houdini 20.5 and a Houdini GUI session
+remain unverified in real DCCs; the author's manual checks are pending.
 The smoke report's `adapters` check plans all three via the public registry and parses JSON
 in memory and compares each planned file with the file written by its `init_project` call
 in the temporary project. That call writes the files; the temporary project is removed afterwards.

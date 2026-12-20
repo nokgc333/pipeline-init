@@ -148,7 +148,8 @@ See Epic's [Python scripting documentation][unreal-python].
 
 ## Adapter output check
 
-**Pending: these steps must still be run by the author in the real DCCs.**
+**Partly done.** Step 1 (Houdini) was verified with `hython` 22.0.508 on 2026-12-20, see the result below.
+Steps 2 and 3 and a Houdini GUI session must still be run by the author in the real DCCs.
 Standalone JSON validation does not establish DCC behavior. Use a fresh scratch directory
 and the CLI environment containing the implementation under test:
 
@@ -170,6 +171,13 @@ pipeline-init init adapter-demo --name adapter-demo --ruleset game-ue --dcc houd
    and confirm relative_paths is true. Confirm there is no generated startup script;
    merely creating this JSON does not change Blender's preferences or execute anything.
 
+Houdini result (2026-12-20, Houdini Indie 22.0.508 `hython`, Python 3.13.17, checkout of `main` at 59d45f2):
+with `HOUDINI_PACKAGE_DIR` set to the project's `houdini/packages`, `hou.getenv("JOB")` and
+`hou.getenv("PIPELINE_INIT_PROJECT")` both returned the project root as a normalized absolute path.
+After moving the project and updating `HOUDINI_PACKAGE_DIR` they returned the new root. Without
+`HOUDINI_PACKAGE_DIR`, `JOB` was the current directory and `PIPELINE_INIT_PROJECT` was `None`.
+This was a headless run, not a GUI session, and not Houdini 20.5.
+
 Record the DCC build, Python version, command, date, observed values, and downstream tool
 version where used. Return the observations for review; only the smoke result in the table below is claimed.
 
@@ -190,13 +198,13 @@ Standalone Python exits with status 0 on success and 1 on failure.
 Inside a DCC, use the JSON as the result because the host may handle process status differently.
 The console invocation above only prints; it does not raise SystemExit.
 
-The smoke script has passed in Blender 4.5.3 (headless); the adapter output check above is still
-pending there. Unreal Engine and Houdini are deferred. Their rows stay pending until
-the payloads are returned and reviewed as FR-003 evidence.
+The smoke script has passed in Blender 4.5.3 and in Houdini 22.0.508 (both headless). Houdini 20.5
+was not run, and the adapter output checks for Blender and Unreal Engine are still pending. Unreal Engine is
+deferred; its row stays pending until a payload is returned and reviewed as FR-003 evidence.
 
 | DCC | Version | Python | ok | load_ms | Date |
 | --- | --- | --- | --- | --- | --- |
-| Houdini | 20.5; deferred | Pending | Pending | Pending | Pending |
+| Houdini | 22.0.508 (Steam Indie, `hython`, checkout of `main` at 59d45f2; 20.5 not run) | 3.13.17 | true | 0.37 | 2026-12-20 |
 | Unreal Engine | 5.4+; deferred (5.1 ships Python 3.9.7, below the supported range) | Pending | Pending | Pending | Pending |
 | Blender | 4.5.3 (`--background`, checkout of `main` at 0143940, before the Python version check) | 3.11.11 | true | 0.39 | 2026-12-20 |
 
