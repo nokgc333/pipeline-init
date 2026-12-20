@@ -162,7 +162,10 @@ def glob_matches(pattern: _Glob, path: str) -> bool:
 
 def _glob_path_parts(path: str, *, leading_only: bool = False) -> list[str] | None:
     """Return bounded path segments, optionally keeping the valid leading run."""
-    if not leading_only and len(path) > MAX_PATH_BYTES:
+    if leading_only:
+        # A character is at least one byte, so a longer tail cannot change the leading run.
+        path = path[: MAX_PATH_BYTES + 1]
+    elif len(path) > MAX_PATH_BYTES:
         return None
     try:
         encoded = path.encode("utf-8", errors="surrogateescape")

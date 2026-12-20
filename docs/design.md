@@ -147,7 +147,7 @@ Matching has no exponential or high-degree backtracking: within a segment its co
 the product of text and pattern lengths, and across segments it grows with path segments times
 pattern segments. Exclusion and exception globs are limited to 1024 characters at load time.
 Matching uses at most 4096 bytes per path and 255 bytes per segment (UTF-8 with surrogateescape,
-falling back to surrogatepass for other lone surrogates). Oversized paths never match
+falling back to surrogatepass for the whole path if it holds other lone surrogates). Oversized paths never match
 `is_excluded` or exception globs. Tree exclusions test the longest leading run within both limits,
 stopping before the first oversized segment or total-length overflow, so excluded parents still apply.
 These limits bound each single glob match, not total work. Measurements on one machine
