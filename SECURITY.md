@@ -53,8 +53,9 @@ these shapes at load time:
 - backreferences;
 - more than four unbounded non-possessive repeats (`max == unlimited`) in one pattern,
   including groups and branches;
-- patterns longer than 512 characters, after syntax compilation. A `RecursionError` during
-  structural analysis is converted to a localized rejection for excessive nesting.
+- patterns longer than 512 characters, checked before compilation (so a deeply nested pattern
+  cannot overflow the parser first). A `RecursionError` during compilation or structural analysis
+  is converted to a localized rejection for excessive nesting.
 
 An ambiguous inner repeat has a maximum greater than one and different minimum and maximum.
 Fixed-count inner repeats such as `(?:\d{2})+` and `(?:[A-Z]{2}_)+[a-z]+` are accepted,
@@ -73,6 +74,8 @@ This is a best-effort structural check, not a proof of bounded matching time. Kn
 - a repeated body whose first element overlaps a later optional or bounded repeat, or an
   alternative of the next iteration: `(?:[a-z][a-z0-9]*)+`, `(aa*)+`, `(?:a[ab]?)+`,
   `(?:ab?|b)+`, `(?:a\w{0,3})+` and `(?:[a-z][a-z0-9]{0,8})+`;
+- an optional element followed by an overlapping mandatory element in a repeated body, such as
+  `(?:a?a)+` and `(?:\d?\d)+` (only two or more consecutive optional elements are rejected);
 - bounded optional repeats such as `(a?){25}a{25}` and a flat concatenation of 30 `a?` elements
   followed by `a{30}`;
 - polynomial growth through bounded repeats, such as five concatenated `a{0,254}` elements:
@@ -82,14 +85,17 @@ This is a best-effort structural check, not a proof of bounded matching time. Kn
 These accepted forms can still take seconds to effectively forever on names near the 255-byte
 limit. The name limit bounds input size, not elapsed time. Four unbounded repeats in
 `a*a*a*a*b` are accepted, while five in `a*a*a*a*a*b` exceed the cap.
-A review fuzzing run reported 15,151 generated patterns, 12,631 accepted and 25 accepted patterns
-slower than one second (about 0.2% of accepted patterns). This is a reported sample, not a bound
-or a benchmark reproduced by the regression tests. A linear-time matcher is planned after v1.0.
+A review fuzzing run against an earlier version of this check (before the consecutive-optional
+rule and the length cap) reported 15,151 generated patterns, 12,631 accepted and 25 accepted
+patterns slower than one second (about 0.2% of accepted patterns). This is a reported sample, not
+a bound, and not reproduced by the regression tests. A linear-time matcher is planned after v1.0.
 
 Known false positives and accepted rewrites are:
 
 - `(?:[a-z]+_)*[a-z]+` → `[a-z]+(?:_[a-z]+)*`;
 - `(?:\d+\.)*\d+` → `\d+(?:\.\d+)*`;
+- `(?:a?b?c)+` is rejected (two consecutive optional elements) although it is linear; rewrite it
+  so that no two optional elements are adjacent;
 - `(?:foo|bar|baz)+` → `(?:foo|ba[rz])+`;
 - `[a-z]+(?:_(?:v|ver)\d+)*` → `[a-z]+(?:_v(?:er)?\d+)*` (the parser factors the
   original shared prefix into an empty alternative);

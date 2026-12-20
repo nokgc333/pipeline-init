@@ -1,7 +1,9 @@
 """Reject common backtracking hazards before token patterns can be matched."""
 
+import re
 from pathlib import Path
 from time import perf_counter
+from types import SimpleNamespace
 
 import pytest
 
@@ -270,3 +272,44 @@ def test_consecutive_optional_reason(pattern: str) -> None:
 )
 def test_nullable_prefix_nested_repeat_reason(pattern: str) -> None:
     assert token_pattern_risk(pattern) == msg("tokens.pattern_nested_repeat")
+
+
+@pytest.mark.parametrize("depth", [257, 500, 5000])
+def test_deep_pattern_is_rejected_before_compilation(depth: int) -> None:
+    """Reject a deeply nested pattern by length, so compiling it cannot overflow the stack."""
+    pattern = "(" * depth + "a" + ")" * depth
+    assert len(pattern) > 512
+    with pytest.raises(ValueError, match="exceeds 512 characters"):
+        Token("asset", TokenKind.NAME, pattern=pattern)
+
+
+def test_deep_pattern_in_a_ruleset_is_a_ruleset_error(tmp_path: Path) -> None:
+    """Report an over-long pattern in a TOML ruleset as a RulesetError, English and Japanese."""
+    pattern = "(" * 500 + "a" + ")" * 500
+    path = tmp_path / "deep.toml"
+    path.write_text(
+        '[ruleset]\nname = "test"\nversion = "0.1.0"\n'
+        f"[tokens.asset]\nkind = 'name'\npattern = '{pattern}'\n"
+        '[templates]\nfile = "{asset}"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(RulesetError) as caught:
+        load_ruleset(path)
+    assert caught.value.location == "tokens.asset"
+    assert "exceeds 512 characters" in str(caught.value)
+    assert "512 文字を超過" in render(caught.value.reason, "ja")
+
+
+def test_compile_recursion_error_is_a_rejection(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Turn a RecursionError raised by re.compile into the localized too-deep rejection."""
+    from pipeline_init.config import tokens
+
+    def overflow(pattern: str) -> None:
+        raise RecursionError
+
+    monkeypatch.setattr(
+        tokens, "re", SimpleNamespace(compile=overflow, error=re.error, fullmatch=re.fullmatch)
+    )
+    with pytest.raises(ValueError) as caught:
+        Token("asset", TokenKind.NAME, pattern="[a-z]+")
+    assert str(msg("tokens.pattern_too_deep")) in str(caught.value)

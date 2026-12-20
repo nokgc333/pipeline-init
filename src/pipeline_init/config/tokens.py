@@ -290,16 +290,26 @@ class Token:
         if self.pattern == "":
             raise ValueError(msg("tokens.empty_token_pattern", name=self.name))
         if self.pattern is not None:
+            # Check the length first: compiling a very deeply nested pattern can itself overflow
+            # the recursion limit before any structural analysis runs.
+            if len(self.pattern) > MAX_TOKEN_PATTERN_LENGTH:
+                raise ValueError(
+                    msg("tokens.pattern_too_long", name=self.name, maximum=MAX_TOKEN_PATTERN_LENGTH)
+                )
             try:
                 re.compile(self.pattern)
             except re.error as error:
                 raise ValueError(
                     msg("tokens.invalid_token_pattern", name=self.name, detail=error)
                 ) from error
-            if len(self.pattern) > MAX_TOKEN_PATTERN_LENGTH:
+            except RecursionError as error:
                 raise ValueError(
-                    msg("tokens.pattern_too_long", name=self.name, maximum=MAX_TOKEN_PATTERN_LENGTH)
-                )
+                    msg(
+                        "tokens.unsafe_token_pattern",
+                        name=self.name,
+                        reason=msg("tokens.pattern_too_deep"),
+                    )
+                ) from error
             reason = token_pattern_risk(self.pattern)
             if reason is not None:
                 raise ValueError(msg("tokens.unsafe_token_pattern", name=self.name, reason=reason))
