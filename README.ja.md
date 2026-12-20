@@ -47,7 +47,7 @@ created sample-game/assets
 created sample-game/pipeline.toml
 ```
 
-`check` は、名前が規則に合わないファイルを見つけ、修正案を表示して、終了コード `1` で終わる。
+`check` は、名前が規則に合わないファイルを見つけ、修正候補を表示して、終了コード `1` を返す。
 確認するのはファイル名だけなので、ファイルは存在しなくてよい:
 
 ```text
@@ -56,7 +56,7 @@ assets/props/Tree_Model_v3.blend: PI-N001 File name does not match the template 
 1 errors
 ```
 
-修正案の名前で同じコマンドを実行すると、`No problems found` が表示され、終了コードは `0` になる。
+修正候補の名前で同じコマンドを実行すると、`No problems found` が表示され、終了コードは `0` になる。
 `init` が作成した設定は `sample-game/pipeline.toml`:
 
 ```toml
@@ -121,6 +121,8 @@ error: missing: ruleset: 不明な同梱ルールセット。使用可能: game-
 ## ファイルの検査
 
 クイックスタート後、`sample-game` 内から実行する。共通オプションは `check` より前に指定する。
+以下の節では `pipeline-init` と書く。`uvx` の場合は各コマンドの前に `uvx` を付けるか、
+`uv tool install pipeline-init` で一度インストールする。
 ファイル名だけを検査するので、ファイルは存在しなくてもよい。
 
 ```sh
@@ -137,7 +139,7 @@ pipeline-init --format json check assets/tree_model_v001.blend
 ファイルへのシンボリックリンクは名前だけを検査する。
 一覧を取得できないフォルダがあれば、終了コード `3` で停止する。
 
-たとえば `game-ue` では、次のコマンドは終了コード `1` を返し、以下の修正候補を表示する。
+クイックスタートで見たとおり、`game-ue` では次のコマンドは終了コード `1` を返し、以下の修正候補を表示する。
 候補は同じ検査に合格し、ほかの入力パスとも一致しない。ファイル名の変更は行わない。
 
 ```sh
@@ -474,7 +476,7 @@ exclude = ["Config/**", "houdini/**", "blender/**", "Content/**"]
 
 ## Python API
 
-クイックスタート後、同じフォルダから実行する。
+クイックスタート後、`sample-game` を含むフォルダから実行する（先に `cd ..` する）。
 `load()` は開始フォルダとその親から、最も近い通常ファイルの `pipeline.toml` を探す。
 `parse()` はパスの最後の要素を解析する。版を含め、トークンの値は文字列で扱う。
 

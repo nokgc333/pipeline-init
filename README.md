@@ -119,12 +119,14 @@ PIPELINE_INIT_LANG=ja pipeline-init check assets/tree_model_v001.blend --ruleset
 ```
 
 ```text
-error: missing: ruleset: 不明な同梱規則セット。使用可能: game-ue, generic
+error: missing: ruleset: 不明な同梱ルールセット。使用可能: game-ue, generic
 ```
 
 ## Check files
 
 After the quickstart, run from inside `sample-game`. Global options precede `check`.
+The sections below write `pipeline-init`; with `uvx`, prefix each command with `uvx`, or install once
+with `uv tool install pipeline-init`.
 Only file names are checked, so these files do not need to exist.
 
 ```sh
@@ -140,7 +142,7 @@ add `-z` for NUL-separated paths, preserving embedded newlines. Empty items are 
 It skips hidden, excluded, and symlinked directories. File symlinks are checked by name.
 An unreadable directory stops the scan with exit code `3`.
 
-For example, with `game-ue`, this command exits with code `1` and includes the suggestion below.
+As the quickstart showed, with `game-ue` this command exits with code `1` and includes the suggestion below.
 Suggestions pass the same checks and do not match another input path. Files are not renamed.
 
 ```sh
@@ -478,7 +480,7 @@ and preserves existing regular files, including user edits. Output symlinks and 
 
 ## Python API
 
-Run this after the quickstart, from the same directory.
+Run this after the quickstart, from the directory that contains `sample-game` (`cd ..` first).
 `load()` finds the nearest `pipeline.toml` in the starting directory or its parents.
 `parse()` reads the final path component. Token values, including versions, are strings.
 
