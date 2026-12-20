@@ -5,7 +5,10 @@ In {asset}_{task}_v{version}.{ext}, the tokens are asset, task, version, and ext
 
 import enum
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
+from importlib import import_module
+from typing import Any
 
 from pipeline_init.messages import msg
 
@@ -25,6 +28,88 @@ _WINDOWS_RESERVED_NAMES = frozenset(
         *(f"{prefix}{digit}" for prefix in ("COM", "LPT") for digit in range(1, 10)),
     )
 )
+
+
+_Parser = import_module("re._parser")
+_Constants = import_module("re._constants")
+_Pattern = Sequence[tuple[Any, Any]]
+_REPEATS = {_Constants.MAX_REPEAT, _Constants.MIN_REPEAT}
+
+
+def _starts_with_repeat(tree: _Pattern) -> bool:
+    for operation, argument in tree:
+        if operation in _REPEATS:
+            minimum, maximum, _ = argument
+            if maximum > 1:
+                return True
+            if minimum == 0 and maximum == 1:
+                continue
+        if operation == _Constants.SUBPATTERN:
+            return _starts_with_repeat(argument[3])
+        if operation == _Constants.BRANCH:
+            return any(_starts_with_repeat(branch) for branch in argument[1])
+        return False
+    return False
+
+
+def _literal_start(tree: _Pattern) -> int | None:
+    for operation, argument in tree:
+        if operation == _Constants.SUBPATTERN:
+            return _literal_start(argument[3])
+        if operation == _Constants.LITERAL:
+            return int(argument)
+        return None
+    return None
+
+
+def _overlapping_alternatives(tree: _Pattern) -> bool:
+    for operation, argument in tree:
+        if operation == _Constants.SUBPATTERN:
+            if _overlapping_alternatives(argument[3]):
+                return True
+        elif operation == _Constants.BRANCH:
+            starts = [_literal_start(branch) for branch in argument[1]]
+            if None in starts or len(set(starts)) != len(starts):
+                return True
+    return False
+
+
+def _pattern_risk(tree: _Pattern, *, atomic: bool = False) -> str | None:
+    for operation, argument in tree:
+        children: list[_Pattern] = []
+        child_atomic = atomic
+        if operation == _Constants.GROUPREF:
+            return msg("tokens.pattern_backreference")
+        if operation in _REPEATS or operation == _Constants.POSSESSIVE_REPEAT:
+            _, maximum, body = argument
+            child_atomic = atomic or operation == _Constants.POSSESSIVE_REPEAT
+            if not child_atomic and maximum > 1:
+                if _starts_with_repeat(body):
+                    return msg("tokens.pattern_nested_repeat")
+                if _overlapping_alternatives(body):
+                    return msg("tokens.pattern_alternatives")
+            children = [body]
+        elif operation == _Constants.ATOMIC_GROUP:
+            children = [argument]
+            child_atomic = True
+        elif operation == _Constants.SUBPATTERN:
+            children = [argument[3]]
+        elif operation == _Constants.BRANCH:
+            children = argument[1]
+        elif operation in {_Constants.ASSERT, _Constants.ASSERT_NOT}:
+            children = [argument[1]]
+        elif operation == _Constants.GROUPREF_EXISTS:
+            children = [argument[1], argument[2] or []]
+        for child in children:
+            reason = _pattern_risk(child, atomic=child_atomic)
+            if reason is not None:
+                return reason
+    return None
+
+
+def token_pattern_risk(pattern: str) -> str | None:
+    """Return a localized reason for common backtracking hazards in a valid regex."""
+    return _pattern_risk(_Parser.parse(pattern))
 
 
 def windows_segment_reason(segment: str) -> str | None:
@@ -113,6 +198,9 @@ class Token:
                 raise ValueError(
                     msg("tokens.invalid_token_pattern", name=self.name, detail=error)
                 ) from error
+            reason = token_pattern_risk(self.pattern)
+            if reason is not None:
+                raise ValueError(msg("tokens.unsafe_token_pattern", name=self.name, reason=reason))
 
     def _validate_enum(self) -> None:
         if self.pattern is not None or self.width is not None:

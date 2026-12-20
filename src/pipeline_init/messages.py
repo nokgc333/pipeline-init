@@ -480,6 +480,24 @@ CATALOG: dict[str, dict[str, str]] = {
         "en": "{name}: invalid pattern: {detail}",
         "ja": "{name}: 無効なパターン: {detail}",
     },
+    "tokens.unsafe_token_pattern": {
+        "en": "token {name}: pattern may take exponential time ({reason}); "
+        "rewrite it without nested repetition or overlapping alternatives",
+        "ja": "トークン {name}: パターンの処理時間が指数的に増える可能性あり ({reason})。"
+        "入れ子の繰り返しや重なる選択肢を使わずに書き直してください",
+    },
+    "tokens.pattern_nested_repeat": {
+        "en": "nested repetition",
+        "ja": "入れ子の繰り返し",
+    },
+    "tokens.pattern_alternatives": {
+        "en": "overlapping or empty alternatives in repetition",
+        "ja": "繰り返し内の重なる選択肢または空の選択肢",
+    },
+    "tokens.pattern_backreference": {
+        "en": "backreference",
+        "ja": "後方参照",
+    },
     "tokens.name_options": {
         "en": "{name}: NAME requires empty values and no width",
         "ja": "{name}: NAME には空の values が必要。width は指定不可",
