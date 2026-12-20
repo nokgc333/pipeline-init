@@ -147,7 +147,7 @@ Matching has no exponential or high-degree backtracking: within a segment its co
 the product of text and pattern lengths, and across segments it grows with path segments times
 pattern segments. Exclusion and exception globs are limited to 1024 characters at load time.
 Matching uses at most 4096 bytes per path and 255 bytes per segment (UTF-8 with surrogateescape,
-falling back to surrogatepass for the whole path if it holds other lone surrogates). Oversized paths never match
+falling back to surrogatepass for a name that holds other lone surrogates). Oversized paths never match
 `is_excluded` or exception globs. Tree exclusions test the longest leading run within both limits,
 stopping before the first oversized segment or total-length overflow, so excluded parents still apply.
 These limits bound each single glob match, not total work. Measurements on one machine
@@ -155,9 +155,15 @@ These limits bound each single glob match, not total work. Measurements on one m
 `"a"*254 + "b"`; about 225 ms for 2047 segments against `"**/" + "?/"*510 + "?"` (1024 characters).
 Total work remains unbounded by these limits:
 
-- `check --all` tests each directory's whole relative path in
-  [scan.py](../src/pipeline_init/scan.py), costing roughly depth squared times pattern segments
-  for a deep chain: about 4.1 s for depth 460 against one 1 KB pattern on one machine.
+- `check --all` carries immutable per-pattern states from parent to child in
+  [scan.py](../src/pipeline_init/scan.py), consuming each directory name once. Exclusion work
+  for a chain is linear in depth times pattern segments (and segment matching cost), rather
+  than restarting at the root for every directory. An oversized segment or total-byte overflow
+  ends the leading run; states with no possible matches also stop doing matching work.
+  Measurements with `.venv/bin/python` on one machine (macOS, arm64, Python 3.11): a real
+  depth-200 chain against `"**/" + "?/"*120 + "q"` took 0.531 s before and 0.237 s after;
+  460 incremental `child("a")` calls took 0.013 s with that pattern and 0.029 s with
+  `"**/" + "?/"*510 + "q"`. Total traversal still grows with the number of directories.
 - Cost grows with pattern count and ruleset size: about 2.2 s for 2000 distinct adversarial
   patterns against one 255-byte name on one machine; no aggregate work or ruleset-size limit exists.
 - Token `pattern` entries are Python regular expressions compiled with `re`, outside these limits.

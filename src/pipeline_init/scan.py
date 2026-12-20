@@ -20,16 +20,19 @@ def scan_project(root: Path, ruleset: Ruleset) -> list[str]:
         raise PipelineInitError(str(error.filename), "directory", str(error)) from error
 
     paths: list[str] = []
+    states = {root: ruleset.tree_exclusion()}
     for directory, directories, files in os.walk(root, onerror=onerror, followlinks=False):
         current = Path(directory)
+        state = states.pop(current)
         try:
-            directories[:] = [
-                name
-                for name in directories
-                if not name.startswith(".")
-                and not _is_link(current / name)
-                and not ruleset.is_excluded_tree((current / name).relative_to(root).as_posix())
-            ]
+            kept: list[str] = []
+            for name in directories:
+                if not name.startswith(".") and not _is_link(current / name):
+                    excluded, child_state = state.child(name)
+                    if not excluded:
+                        kept.append(name)
+                        states[current / name] = child_state
+            directories[:] = kept
         except OSError as error:
             # A readable but not searchable folder cannot be inspected: fail, do not skip.
             raise PipelineInitError(str(current), "directory", str(error)) from error

@@ -62,6 +62,15 @@ class Ruleset:
             FrozenDict({key: tuple(value) for key, value in self.placement.items()}),
         )
 
+    def tree_exclusion(self) -> "TreeExclusion":
+        """Start incremental tree exclusion; call child once per name and prune on True."""
+        return TreeExclusion(
+            tuple(
+                (pattern, _glob_expand(pattern, frozenset({0})))
+                for pattern in self._exclude_patterns
+            )
+        )
+
     def is_excluded_tree(self, path: str) -> bool:
         """Return True if the path or one of its parent folders matches an exclusion pattern."""
         parts = _glob_path_parts(path, leading_only=True)
@@ -160,6 +169,14 @@ def glob_matches(pattern: _Glob, path: str) -> bool:
     return _glob_matches(pattern, parts)
 
 
+def _utf8_size(text: str) -> int:
+    """Count the bytes of a name like os.fsencode, tolerating lone surrogates."""
+    try:
+        return len(text.encode("utf-8", errors="surrogateescape"))
+    except UnicodeEncodeError:
+        return len(text.encode("utf-8", errors="surrogatepass"))
+
+
 def _glob_path_parts(path: str, *, leading_only: bool = False) -> list[str] | None:
     """Return bounded path segments, optionally keeping the valid leading run."""
     if leading_only:
@@ -167,14 +184,10 @@ def _glob_path_parts(path: str, *, leading_only: bool = False) -> list[str] | No
         path = path[: MAX_PATH_BYTES + 1]
     elif len(path) > MAX_PATH_BYTES:
         return None
-    try:
-        encoded = path.encode("utf-8", errors="surrogateescape")
-    except UnicodeEncodeError:
-        encoded = path.encode("utf-8", errors="surrogatepass")
     parts: list[str] = []
     total = 0
-    for index, (part, segment) in enumerate(zip(path.split("/"), encoded.split(b"/"), strict=True)):
-        size = len(segment)
+    for index, part in enumerate(path.split("/")):
+        size = _utf8_size(part)
         total += size + (index > 0)
         if size > MAX_SEGMENT_BYTES or total > MAX_PATH_BYTES:
             return parts if leading_only and parts else None
@@ -182,37 +195,64 @@ def _glob_path_parts(path: str, *, leading_only: bool = False) -> list[str] | No
     return parts
 
 
+def _glob_expand(glob: _Glob, states: frozenset[int]) -> frozenset[int]:
+    """Include states reachable by matching zero segments with double stars."""
+    result = set(states)
+    for state in states:
+        while state < len(glob) and glob[state] is None:
+            state += 1
+            result.add(state)
+    return frozenset(result)
+
+
+def _glob_step(glob: _Glob, states: frozenset[int], part: str) -> frozenset[int]:
+    """Advance expanded pattern states by exactly one path segment."""
+    following: set[int] = set()
+    for state in states:
+        if state < len(glob):
+            matcher = glob[state]
+            if matcher is None:
+                following.add(state)
+            elif _segment_matches(matcher, part):
+                following.add(state + 1)
+    return _glob_expand(glob, frozenset(following))
+
+
 def _glob_matches(glob: _Glob, parts: list[str], *, any_prefix: bool = False) -> bool:
-    """Walk path segments once, with at most text length times pattern length per segment.
-
-    With any_prefix, matching a leading part of the path (a parent folder) also counts.
-    """
-
-    def expand(states: set[int]) -> set[int]:
-        # "**" may match zero segments, so a state before it also stands after it.
-        result = set(states)
-        for state in states:
-            while state < len(glob) and glob[state] is None:
-                state += 1
-                result.add(state)
-        return result
-
-    states = expand({0})
+    """Walk path segments, optionally accepting a match at any parent prefix."""
+    states = _glob_expand(glob, frozenset({0}))
     for part in parts:
-        following: set[int] = set()
-        for state in states:
-            if state < len(glob):
-                matcher = glob[state]
-                if matcher is None:
-                    following.add(state)
-                elif _segment_matches(matcher, part):
-                    following.add(state + 1)
-        states = expand(following)
+        states = _glob_step(glob, states, part)
         if any_prefix and len(glob) in states:
             return True
         if not states:
             return False
     return len(glob) in states
+
+
+@dataclass(frozen=True)
+class TreeExclusion:
+    """Carry immutable exclusion states for a directory whose ancestors were not excluded."""
+
+    _patterns: tuple[tuple[_Glob, frozenset[int]], ...]
+    _depth: int = 0
+    _total: int = 0
+
+    def child(self, name: str) -> tuple[bool, "TreeExclusion"]:
+        """Consume one directory name, returning whether to prune and its traversal state."""
+        if not self._patterns:
+            return False, self
+        size = _utf8_size(name)
+        total = self._total + size + (self._depth > 0)
+        if size > MAX_SEGMENT_BYTES or total > MAX_PATH_BYTES:
+            # The leading run ends here; nothing below can be excluded by a parent match.
+            return False, TreeExclusion(())
+        patterns = tuple(
+            (pattern, _glob_step(pattern, states, name)) for pattern, states in self._patterns
+        )
+        excluded = any(len(pattern) in states for pattern, states in patterns)
+        live = tuple((pattern, states) for pattern, states in patterns if states)
+        return excluded, TreeExclusion(live, self._depth + 1, total)
 
 
 def glob_validation_reason(pattern: str) -> str | None:
