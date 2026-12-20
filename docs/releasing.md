@@ -30,8 +30,9 @@ Publishing uses PyPI Trusted Publishing (no API token is stored). The workflow
 4. The workflow checks that the commit is on `main` and that the tag equals `v` plus the
    `pyproject.toml` version, builds the sdist and wheel with `uv build`, and publishes them after the
    `pypi` environment is approved.
-5. After a verified first publish, open a follow-up pull request that replaces the Git install prefix
-   in the README files with `uvx pipeline-init`.
+5. Check the published version: install it from PyPI in a clean directory and run `--version`,
+   `init`, `check` and `doctor`. (The README install text switched to `uvx pipeline-init` after the
+   first publish; later releases only need the pins from step 1.)
 
 ## When something fails
 
