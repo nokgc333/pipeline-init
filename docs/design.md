@@ -450,7 +450,15 @@ unassigned (13 of 120 macOS jobs were cancelled in one sample), which once block
 The macOS 3.12 and 3.13 jobs are informational, so an unassigned runner there is rerun
 rather than blocking a merge.
 Manually exercise the reader in each DCC's bundled Python at alpha and v1.0.
-An optional mutation-testing pass is planned before v1.0.
+A one-off mutation-testing pass (mutmut 3.10.0 on `src/pipeline_init`, 6452 mutants, 2026-12-20) found
+gaps that line and branch coverage cannot show. After adding the tests in #58, #59 and #60 a second run
+on `main` at 7b7763e killed 6042 mutants (93.6%) and left 403 survivors (the first run: 5760 killed, 483
+survived and 203 inconclusive, of which a re-run killed 151). About 290 of the survivors are harmless
+(help text and equivalent rewrites); the rest are mostly the `source` and `location` details of
+internal errors in `init` and `bump`. Sixteen tests cannot run under mutmut's rewritten layout
+(caller-frame, source-text, timing and external-environment checks) and were excluded. The run was
+macOS only, so mutants that depend on the Windows default encoding or a case-sensitive filesystem were
+judged separately. No path-safety bypass was found. This was a one-off run, not part of CI.
 
 ## Milestones
 
