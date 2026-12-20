@@ -324,7 +324,9 @@ INVALID_PATHS: tuple[object, ...] = (
 )
 
 
-@pytest.mark.parametrize("path", INVALID_PATHS, ids=lambda path: repr(path)[:40])
+@pytest.mark.parametrize(
+    "path", INVALID_PATHS, ids=[f"invalid-path-{index}" for index in range(len(INVALID_PATHS))]
+)
 @pytest.mark.parametrize("kind", ["folder", "file"])
 def test_plan_rejects_invalid_paths(path: object, kind: str) -> None:
     """Reject unsafe paths in both folder and file outputs before writing."""
