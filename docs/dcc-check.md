@@ -47,7 +47,7 @@ cd "$PIPELINE_INIT_SRC"
 For a wheel, instead use:
 
 ```sh
-export PIPELINE_INIT_SRC="/absolute/path/pipeline_init-0.0.0-py3-none-any.whl"
+export PIPELINE_INIT_SRC="/absolute/path/pipeline_init-0.1.0-py3-none-any.whl"
 cd /absolute/path/pipeline-init
 ```
 
@@ -61,7 +61,7 @@ Set-Location 'C:\work\pipeline-init'
 For a wheel, set it to the full wheel filename instead:
 
 ```powershell
-$env:PIPELINE_INIT_SRC = 'C:\wheels\pipeline_init-0.0.0-py3-none-any.whl'
+$env:PIPELINE_INIT_SRC = 'C:\wheels\pipeline_init-0.1.0-py3-none-any.whl'
 ```
 
 For Windows Command Prompt, the equivalent assignment is:
@@ -190,14 +190,14 @@ Standalone Python exits with status 0 on success and 1 on failure.
 Inside a DCC, use the JSON as the result because the host may handle process status differently.
 The console invocation above only prints; it does not raise SystemExit.
 
-After you return the three payloads, they can be reviewed and recorded as FR-003 evidence.
-Until then, actual DCC execution remains unverified.
+Blender has been checked; Unreal Engine and Houdini are deferred. Their rows stay pending until
+the payloads are returned and reviewed as FR-003 evidence.
 
 | DCC | Version | Python | ok | load_ms | Date |
 | --- | --- | --- | --- | --- | --- |
 | Houdini | 20.5; user to confirm build | User to confirm | Pending | Pending | Pending |
-| Unreal Engine | 5.4+; user to confirm build | User to confirm | Pending | Pending | Pending |
-| Blender | 4.2+; user to confirm build | User to confirm | Pending | Pending | Pending |
+| Unreal Engine | 5.4+; deferred (5.1 ships Python 3.9.7, below the supported range) | Pending | Pending | Pending | Pending |
+| Blender | 4.5.3 (`--background`, checkout of 0.1.0) | 3.11.11 | true | 0.39 | 2026-12-20 |
 
 [houdini-cli]: https://www.sidefx.com/docs/houdini/hom/commandline
 [blender-cli]:

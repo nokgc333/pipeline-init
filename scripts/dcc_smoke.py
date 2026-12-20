@@ -43,6 +43,11 @@ def main() -> int:
     original_bytecode = sys.dont_write_bytecode
     try:
         sys.dont_write_bytecode = True
+        # A DCC may bundle an older Python than the project's minimum, so keep this check.
+        if sys.version_info < (3, 11):  # noqa: UP036
+            raise RuntimeError(
+                f"Python 3.11 or newer is required; this interpreter is {platform.python_version()}"
+            )
         if "pipeline_init" in sys.modules:
             imported_file = getattr(sys.modules["pipeline_init"], "__file__", None)
             if imported_file is not None:

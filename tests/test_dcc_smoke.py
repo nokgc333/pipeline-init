@@ -151,6 +151,27 @@ def test_dcc_smoke_invalid_source(tmp_path: Path, exists: bool) -> None:
     assert all(value is False for value in report["checks"].values())
 
 
+def test_dcc_smoke_rejects_old_python() -> None:
+    code = (
+        "import sys; sys.version_info = (3, 9, 7, 'final', 0); "
+        f"exec(open({str(SCRIPT)!r}, encoding='utf-8').read(), "
+        "{'__name__': 'dcc_smoke'})"
+    )
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", code],
+        env={**os.environ, "PIPELINE_INIT_SRC": str(ROOT)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    report = json.loads(result.stdout)
+    assert report["ok"] is False
+    assert "Python 3.11 or newer is required" in report["error"]
+    assert report["pipeline_init"] is None
+    assert all(value is False for value in report["checks"].values())
+
+
 def test_dcc_smoke_already_imported() -> None:
     code = (
         "import pipeline_init; "
