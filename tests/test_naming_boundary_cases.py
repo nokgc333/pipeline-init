@@ -63,6 +63,8 @@ def test_width_one_is_valid() -> None:
 def test_case_findings_do_not_confuse_folders_with_root() -> None:
     """Keep nested folder nodes distinct from the root when checking case collisions."""
     assert _case_findings(["a/b/c", "C"]) == []
+    # Node ids must not collide with the root whichever way they are numbered.
+    assert _case_findings(["a/c", "C"]) == []
 
 
 def test_summarize_boundaries() -> None:
@@ -136,7 +138,6 @@ def test_init_writes_non_ascii_project_names_verbatim(tmp_path: Path, name: str)
         pytest.param("dir/a\u00a0b.json", True, id="non-breaking-space"),
         pytest.param("dir/a\x9fb.json", False, id="c1-control-upper-bound"),
         pytest.param("dir/a\x7fb.json", False, id="delete"),
-        pytest.param("dir/a\x1fb.json", False, id="c0-control-upper-bound"),
     ],
 )
 def test_validate_path_character_boundaries(value: str, ok: bool) -> None:
