@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest released version receives security fixes (currently the `0.1.x` series), and before
+Only the latest released version receives security fixes, and before
 1.0.0 a fix may require a new `0.Y.Z` release rather than a patch to an older one.
 
 ## Reporting a vulnerability

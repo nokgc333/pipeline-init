@@ -96,7 +96,7 @@ On macOS, use an absolute POSIX path such as /Users/you/dev/pipeline-init instea
 
 See SideFX's [command-line scripting documentation][houdini-cli].
 
-## Blender 4.2+ (version to be confirmed)
+## Blender 4.2+ (4.5.3 checked)
 
 1. Use the intended Blender installation's executable, with the variable set in its parent shell.
    If blender is absent from PATH, substitute its absolute executable path.
@@ -171,7 +171,7 @@ pipeline-init init adapter-demo --name adapter-demo --ruleset game-ue --dcc houd
    merely creating this JSON does not change Blender's preferences or execute anything.
 
 Record the DCC build, Python version, command, date, observed values, and downstream tool
-version where used. Return the observations for review; no real-DCC results are claimed here.
+version where used. Return the observations for review; only the smoke result in the table below is claimed.
 
 ## Evidence to return
 
@@ -190,14 +190,15 @@ Standalone Python exits with status 0 on success and 1 on failure.
 Inside a DCC, use the JSON as the result because the host may handle process status differently.
 The console invocation above only prints; it does not raise SystemExit.
 
-Blender has been checked; Unreal Engine and Houdini are deferred. Their rows stay pending until
+The smoke script has passed in Blender 4.5.3 (headless); the adapter output check above is still
+pending there. Unreal Engine and Houdini are deferred. Their rows stay pending until
 the payloads are returned and reviewed as FR-003 evidence.
 
 | DCC | Version | Python | ok | load_ms | Date |
 | --- | --- | --- | --- | --- | --- |
-| Houdini | 20.5; user to confirm build | User to confirm | Pending | Pending | Pending |
+| Houdini | 20.5; deferred | Pending | Pending | Pending | Pending |
 | Unreal Engine | 5.4+; deferred (5.1 ships Python 3.9.7, below the supported range) | Pending | Pending | Pending | Pending |
-| Blender | 4.5.3 (`--background`, checkout of 0.1.0) | 3.11.11 | true | 0.39 | 2026-12-20 |
+| Blender | 4.5.3 (`--background`, checkout of `main` at 0143940, before the Python version check) | 3.11.11 | true | 0.39 | 2026-12-20 |
 
 [houdini-cli]: https://www.sidefx.com/docs/houdini/hom/commandline
 [blender-cli]:

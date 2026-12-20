@@ -168,6 +168,7 @@ def test_dcc_smoke_rejects_old_python() -> None:
     report = json.loads(result.stdout)
     assert report["ok"] is False
     assert "Python 3.11 or newer is required" in report["error"]
+    assert "3.9.7" in report["error"]
     assert report["pipeline_init"] is None
     assert all(value is False for value in report["checks"].values())
 
