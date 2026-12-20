@@ -81,7 +81,7 @@ os.environ["PIPELINE_INIT_SRC"] = r"C:\work\pipeline-init"
 
 On macOS, use an absolute POSIX path such as /Users/you/dev/pipeline-init instead.
 
-## Houdini 20.5 (version to be confirmed)
+## Houdini (22.0.508 checked; 20.5 not run)
 
 1. Open Houdini's command-line environment for the installation under test.
    On Windows, use that installation's Command Line Tools shell and set the variable there.
@@ -148,7 +148,7 @@ See Epic's [Python scripting documentation][unreal-python].
 
 ## Adapter output check
 
-**Partly done.** Step 1 (Houdini) was verified with `hython` 22.0.508 on 2026-12-20, see the result below.
+**Partly done.** Step 1 (Houdini) was verified headlessly with `hython` 22.0.508 on 2026-12-20, see the result below.
 Steps 2 and 3 and a Houdini GUI session must still be run by the author in the real DCCs.
 Standalone JSON validation does not establish DCC behavior. Use a fresh scratch directory
 and the CLI environment containing the implementation under test:
@@ -171,7 +171,7 @@ pipeline-init init adapter-demo --name adapter-demo --ruleset game-ue --dcc houd
    and confirm relative_paths is true. Confirm there is no generated startup script;
    merely creating this JSON does not change Blender's preferences or execute anything.
 
-Houdini result (2026-12-20, Houdini Indie 22.0.508 `hython`, Python 3.13.17, checkout of `main` at 59d45f2):
+Houdini result (2026-12-20, Houdini Indie Steam Edition 22.0.508 `hython`, Python 3.13.17, checkout of `main` at 59d45f2):
 with `HOUDINI_PACKAGE_DIR` set to the project's `houdini/packages`, `hou.getenv("JOB")` and
 `hou.getenv("PIPELINE_INIT_PROJECT")` both returned the project root as a normalized absolute path.
 After moving the project and updating `HOUDINI_PACKAGE_DIR` they returned the new root. Without
@@ -179,7 +179,7 @@ After moving the project and updating `HOUDINI_PACKAGE_DIR` they returned the ne
 This was a headless run, not a GUI session, and not Houdini 20.5.
 
 Record the DCC build, Python version, command, date, observed values, and downstream tool
-version where used. Return the observations for review; only the smoke result in the table below is claimed.
+version where used. Return the observations for review; only the smoke results in the table below and the Houdini result above are claimed.
 
 ## Evidence to return
 
@@ -204,7 +204,7 @@ deferred; its row stays pending until a payload is returned and reviewed as FR-0
 
 | DCC | Version | Python | ok | load_ms | Date |
 | --- | --- | --- | --- | --- | --- |
-| Houdini | 22.0.508 (Steam Indie, `hython`, checkout of `main` at 59d45f2; 20.5 not run) | 3.13.17 | true | 0.37 | 2026-12-20 |
+| Houdini | 22.0.508 (Indie Steam Edition, `hython`, checkout of `main` at 59d45f2; 20.5 not run) | 3.13.17 | true | 0.37 | 2026-12-20 |
 | Unreal Engine | 5.4+; deferred (5.1 ships Python 3.9.7, below the supported range) | Pending | Pending | Pending | Pending |
 | Blender | 4.5.3 (`--background`, checkout of `main` at 0143940, before the Python version check) | 3.11.11 | true | 0.39 | 2026-12-20 |
 

@@ -468,7 +468,7 @@ exclude = ["Config/**", "houdini/**", "blender/**", "Content/**"]
 ```
 
 Houdini のパッケージは Houdini 22.0.508 の `hython` で確認済み。`JOB` と `PIPELINE_INIT_PROJECT` は
-プロジェクトの根を指し、プロジェクトを動かしたあとも追従する。Unreal Engine と Blender の出力、Houdini 20.5、
+プロジェクトの根を指し、プロジェクトを移動して `HOUDINI_PACKAGE_DIR` を直せば、追従する。Unreal Engine と Blender の出力、Houdini 20.5、
 Houdini の GUI は **実際のDCC内では未検証**。作者による確認待ち。
 [アダプター出力の手動確認](docs/dcc-check.md#adapter-output-check)を参照。
 

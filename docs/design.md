@@ -336,7 +336,8 @@ Unreal and Blender include `format` and `version = "1.0"`; Houdini uses its nati
   Its `enable` flag is true; `env` sets `JOB` and `PIPELINE_INIT_PROJECT` to
   `$HOUDINI_PACKAGE_PATH/../..`.
   Point `HOUDINI_PACKAGE_DIR` at the package folder before launching Houdini.
-  The design relies on Houdini setting `HOUDINI_PACKAGE_PATH` to the scanned package folder.
+  The design relies on Houdini setting `HOUDINI_PACKAGE_PATH` to the scanned package folder
+  (observed with Houdini 22.0.508's `hython`).
   Rule defaults specify `project_variable = "JOB"`.
 - Unreal creates `Config/` and `Content/{Blueprints,Characters,Environments,Materials,Props,Textures}/`.
   `Config/pipeline-init-unreal.json` has format `pipeline-init-unreal`, version, project,
@@ -350,7 +351,7 @@ Unreal and Blender include `format` and `version = "1.0"`; Houdini uses its nati
   defaults; no startup script is generated and nothing executes in Blender.
 
 The Houdini package was checked with Houdini 22.0.508's `hython` (`JOB` and `PIPELINE_INIT_PROJECT` resolve to the
-project root, also after moving the project). The other generated files, Houdini 20.5 and a Houdini GUI session
+project root, also after moving the project and updating `HOUDINI_PACKAGE_DIR`). The other generated files, Houdini 20.5 and a Houdini GUI session
 remain unverified in real DCCs; the author's manual checks are pending.
 The smoke report's `adapters` check plans all three via the public registry and parses JSON
 in memory and compares each planned file with the file written by its `init_project` call

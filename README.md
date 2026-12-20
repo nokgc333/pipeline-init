@@ -472,7 +472,7 @@ exclude = ["Config/**", "houdini/**", "blender/**", "Content/**"]
 ```
 
 The Houdini package was checked with Houdini 22.0.508's `hython`: `JOB` and `PIPELINE_INIT_PROJECT` resolve to
-the project root, also after the project is moved. The Unreal Engine and Blender outputs, Houdini 20.5, and a
+the project root, also after the project is moved and `HOUDINI_PACKAGE_DIR` is updated. The Unreal Engine and Blender outputs, Houdini 20.5, and a
 Houdini GUI session are **not yet verified inside the real DCCs**; the author's checks are pending.
 See [the manual adapter output check](docs/dcc-check.md#adapter-output-check).
 
