@@ -35,6 +35,8 @@ file you name and never overwrites an existing path. Reports are in scope when t
   memory (for example through a crafted glob pattern);
 - `check --all` follows a symbolic link out of the project root.
 
+Globs allow 1024 characters; paths over 4096 UTF-8 bytes or a segment over 255 bytes never match.
+
 Out of scope:
 
 - Adapters are Python packages that the user installed. They run as normal Python code, so a

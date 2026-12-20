@@ -353,6 +353,10 @@ CATALOG: dict[str, dict[str, str]] = {
     "ruleset.duplicate_pattern": {"en": "duplicate pattern", "ja": "パターンが重複"},
     "ruleset.empty_pattern": {"en": "empty pattern", "ja": "空のパターン"},
     "ruleset.empty_segment": {"en": "empty segment", "ja": "空の要素"},
+    "ruleset.glob_length": {
+        "en": "glob pattern must not exceed {max_length} characters",
+        "ja": "glob パターンは {max_length} 文字以内で指定",
+    },
     "ruleset.exclude_reason": {
         "en": "exclude[{index}]: {reason}",
         "ja": "除外パターン exclude[{index}]: {reason}",

@@ -146,7 +146,17 @@ Matching is case-sensitive and covers the whole supplied path.
 Matching has no exponential or high-degree backtracking. Within one segment the cost is at most
 the product of the segment length and the pattern segment length, and across segments it grows
 with the number of path segments times the number of pattern segments.
-Pattern length is not capped, so a very long pattern segment is slower than a short one.
+Ruleset exclusions and exception path globs are limited to 1024 characters at load time.
+At the matching entry points, paths longer than 4096 UTF-8 bytes in total or containing a
+segment longer than 255 UTF-8 bytes never match a glob, so they cannot be excluded or have
+an exception applied. These limits bound the inputs to each match, including the product
+of segment length and pattern segment length. Total cost still grows with the number of
+patterns and with path depth times pattern segments. There is no aggregate matching-work
+or ruleset-size limit, so total work remains unbounded as ruleset size grows.
+Figures from one machine (macOS, arm64, Python 3.11), worst cases found under these limits: about
+1.5 ms for one pattern against one segment; about 135 ms for a path of 2048 one-character
+segments (4095 bytes) against a 1024-character pattern such as `**/?` repeated; and about 2.8 s for
+2000 adversarial patterns (about 280 KB of ruleset) against one 255-byte name.
 The former per-segment regular expressions could trigger polynomial backtracking with
 multiple `*` wildcards. An iterative wildcard matcher now remembers only the most recent star,
 and consecutive stars within a segment collapse at compile time.
