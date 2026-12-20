@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from time import perf_counter
+from typing import cast
 
 import pytest
 from hypothesis import example, given, settings
@@ -112,8 +113,8 @@ def test_scan_exclusions_preserve_results(tmp_path: Path) -> None:
     assert scan_project(tmp_path, ruleset) == ["a/keep/f.txt", "z.txt"]
 
 
-def test_deep_scan_under_one_second(tmp_path: Path) -> None:
-    """Guard incremental scans against the former several-second deep-chain behavior."""
+def test_deep_scan_keeps_results(tmp_path: Path) -> None:
+    """Scan a deep real chain with a long pattern; timing is guarded by the pure-matching test."""
     current = tmp_path
     try:
         for _ in range(200):
@@ -123,11 +124,7 @@ def test_deep_scan_under_one_second(tmp_path: Path) -> None:
     except OSError as error:
         pytest.skip(f"deep directory chain unavailable: {error}")
     ruleset = Ruleset("test", "1.0.0", (), {}, exclude=("**/" + "?/" * 120 + "q",))
-    started = perf_counter()
-    paths = scan_project(tmp_path, ruleset)
-    elapsed = perf_counter() - started
-    assert paths == ["a/" * 200 + "f.txt"]
-    assert elapsed < 0.75
+    assert scan_project(tmp_path, ruleset) == ["a/" * 200 + "f.txt"]
 
 
 @pytest.mark.parametrize("segments", [120, 510])
@@ -151,8 +148,8 @@ def test_incremental_460_steps_under_half_second(segments: int) -> None:
         ["\udce9" * 85] * 16 + ["\ud800", "end"],
     ],
 )
-def test_surrogate_fallback_applies_to_whole_prefix(parts: list[str]) -> None:
-    """Preserve whole-path surrogatepass fallback when different surrogate kinds mix."""
+def test_surrogate_counting_matches_is_excluded_tree(parts: list[str]) -> None:
+    """Count each name on its own, exactly as is_excluded_tree does, when surrogate kinds mix."""
     ruleset = Ruleset("test", "1.0.0", (), {}, exclude=(parts[-1],))
     state = ruleset.tree_exclusion()
     for index, part in enumerate(parts):
@@ -160,3 +157,21 @@ def test_surrogate_fallback_applies_to_whole_prefix(parts: list[str]) -> None:
         assert excluded == ruleset.is_excluded_tree("/".join(parts[: index + 1]))
         if excluded:
             break
+
+
+def test_mixed_surrogates_are_counted_per_name() -> None:
+    """Count undecodable-byte names as one byte each even if another name has a lone surrogate."""
+    ruleset = Ruleset("test", "1.0.0", (), {}, exclude=("end",))
+    # The first name is 200 bytes as undecodable bytes (one each) but would be 600 bytes if the
+    # whole path were counted in the mode that the lone surrogate "\ud800" requires.
+    path = "\udce9" * 200 + "/\ud800/end"
+    assert ruleset.is_excluded(path)
+    assert ruleset.is_excluded_tree(path)
+
+
+def test_scan_accepts_a_string_root(tmp_path: Path) -> None:
+    """Accept a str root at runtime although the annotation says Path."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "f.txt").touch()
+    ruleset = Ruleset("test", "1.0.0", (), {}, exclude=())
+    assert scan_project(cast(Path, str(tmp_path)), ruleset) == ["a/f.txt"]

@@ -19,6 +19,7 @@ def scan_project(root: Path, ruleset: Ruleset) -> list[str]:
     def onerror(error: OSError) -> None:
         raise PipelineInitError(str(error.filename), "directory", str(error)) from error
 
+    root = Path(root)
     paths: list[str] = []
     states = {root: ruleset.tree_exclusion()}
     for directory, directories, files in os.walk(root, onerror=onerror, followlinks=False):

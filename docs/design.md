@@ -163,7 +163,9 @@ Total work remains unbounded by these limits:
   Measurements with `.venv/bin/python` on one machine (macOS, arm64, Python 3.11): a real
   depth-200 chain against `"**/" + "?/"*120 + "q"` took 0.531 s before and 0.237 s after;
   460 incremental `child("a")` calls took 0.013 s with that pattern and 0.029 s with
-  `"**/" + "?/"*510 + "q"`. Total traversal still grows with the number of directories.
+  `"**/" + "?/"*510 + "q"`. The walk itself is still about depth squared for a chain,
+  because each directory's link check resolves every ancestor: with no patterns at all a real
+  chain took about 0.03 s at depth 100, 0.13 s at 200 and 0.8 s at 400 on one machine.
 - Cost grows with pattern count and ruleset size: about 2.2 s for 2000 distinct adversarial
   patterns against one 255-byte name on one machine; no aggregate work or ruleset-size limit exists.
 - Token `pattern` entries are Python regular expressions compiled with `re`, outside these limits.

@@ -35,10 +35,10 @@ file you name and never overwrites an existing path. Reports are in scope when t
   memory (for example through a crafted glob pattern);
 - `check --all` follows a symbolic link out of the project root.
 
-Glob pattern and path limits bound each single glob match, not total work from ruleset size
-or token regular expressions. A crafted ruleset can still
-make a command slow. These are known limits described in docs/design.md; other ways to make a
-command hang remain in scope.
+Glob pattern and path limits bound each single glob match, not total work from ruleset size,
+the link check in `check --all` on very deep directory chains, or token regular expressions.
+A crafted ruleset can still make a command slow. These are known limits described in
+docs/design.md; other ways to make a command hang remain in scope.
 
 Out of scope:
 
