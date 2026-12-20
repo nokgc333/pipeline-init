@@ -164,12 +164,12 @@ git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -
 pre-commit 3.2.0 以上を別途インストールし、Git リポジトリに `.pre-commit-config.yaml` を追加する。
 フック環境には Python 3.11 以上が必要。必要に応じて利用側の設定で、
 各フックに `language_version: python3.11` を指定する。
-`v0.1.0` は公開済みタグに置き換えるための仮値であり、公開の有無を示さない。
+`v0.2.0` は執筆時点の最新リリースである。固定したいリリースのタグを指定する。
 
 ```yaml
 repos:
   - repo: https://github.com/nokgc333/pipeline-init
-    rev: v0.1.0 # Replace with a released tag
+    rev: v0.2.0 # Use a released tag
     hooks:
       - id: pipeline-init-check
       - id: pipeline-init-check-all
@@ -210,7 +210,7 @@ uvx pipeline-init check --all
 ```
 
 バージョンを指定しない場合は最新リリースを追従する。再現性のため、
-`uvx pipeline-init@0.1.0` でバージョンを固定する。
+`uvx pipeline-init@0.2.0` でバージョンを固定する。
 変更ファイルのテストは一時 Git リポジトリの diff を
 `python -B -m pipeline_init check --stdin -z` に渡す。
 正常名は `0`、違反名は `1` で終了し、削除済みの違反名は除外される。
@@ -246,7 +246,7 @@ depot パスの `%40`・`%23`・`%2A`・`%25` だけを1回復号してから照
 `--p4` の既定値は `p4`、`--pipeline-init` は `pipeline-init`。
 両方とも Windows を含め POSIX 形式の `shlex` で分割するので、空白のある実行パスは
 その形式で引用する。後者には例えば
-`uvx pipeline-init@0.1.0` を指定できる。
+`uvx pipeline-init@0.2.0` を指定できる。
 シェルを使わず引数リストで起動する。
 接続引数は `--p4 "p4 -p %serverport% -u svc_pipeline"` のように渡せる。
 `%serverport%` はトリガーテーブルの変数。この例は実サーバーでは未検証。

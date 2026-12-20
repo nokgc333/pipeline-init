@@ -15,9 +15,9 @@ Publishing uses PyPI Trusted Publishing (no API token is stored). The workflow
 ## Each release
 
 1. Open a `chore: release vX.Y.Z` pull request that sets `version` in `pyproject.toml`, runs `uv lock`
-   and commits `uv.lock` (CI uses `uv sync --locked`), and replaces the `rev: v0.1.0` placeholder in
-   the pre-commit examples of the README files. Merge it after CI is green. Leave the
-   "not on PyPI yet" install text for the follow-up in step 5.
+   and commits `uv.lock` (CI uses `uv sync --locked`), and updates the version pins that the docs and
+   tests carry (`rev: vX.Y.Z` in the pre-commit examples and `uvx pipeline-init@X.Y.Z`, found with
+   `grep -rn "<old version>"`). Merge it after CI is green.
 2. Confirm CI on `main` is green for the merge commit.
 3. Create the release from that commit:
 

@@ -2,5 +2,5 @@
 
 from .api import NameMismatchError, Project, load
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = ["NameMismatchError", "Project", "__version__", "load"]
