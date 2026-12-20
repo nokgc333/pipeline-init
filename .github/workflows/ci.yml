@@ -36,8 +36,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.11", "3.12", "3.13"]
-        # All nine combinations run. Hosted macOS runners sometimes go unassigned (13 of 120 jobs were
-        # cancelled once), which blocked merges while those jobs were required. Only macOS with
+        # All nine combinations run. Hosted macOS runners sometimes go unassigned (13 of 120 macOS
+        # jobs were cancelled once), which blocked merges while those jobs were required. Only macOS with
         # Python 3.11 is a required check; macOS with 3.12 and 3.13 are informational, so an
         # unassigned runner there is rerun instead of blocking a merge.
     steps:

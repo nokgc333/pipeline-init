@@ -445,8 +445,8 @@ and enforced layer boundaries.
 The [coverage gate](../scripts/coverage_gate.py) reads coverage JSON and enforces line and branch
 thresholds independently (90% and 80%). CI generates that report with pytest-cov and runs the gate.
 CI runs Windows, macOS, and Linux across Python 3.11, 3.12, and 3.13 (nine test jobs).
-Only macOS with Python 3.11 is a required check on macOS: hosted macOS runners sometimes go
-unassigned (13 of 120 jobs were cancelled in one sample), which once blocked merges.
+Of the macOS jobs only Python 3.11 is a required check: hosted macOS runners sometimes go
+unassigned (13 of 120 macOS jobs were cancelled in one sample), which once blocked merges.
 The macOS 3.12 and 3.13 jobs are informational, so an unassigned runner there is rerun
 rather than blocking a merge.
 Manually exercise the reader in each DCC's bundled Python at alpha and v1.0.
