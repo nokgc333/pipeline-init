@@ -55,6 +55,7 @@ it is a development tool, not a runtime dependency or a declared dev-group entry
 - [Package metadata and development dependencies](../../pyproject.toml).
 - [Project TOML parser](../../src/pipeline_init/config/project.py).
 - [Ruleset TOML parser](../../src/pipeline_init/config/rulesets.py).
+- [All runtime imports and empty project dependencies](../../tests/test_runtime_dependencies.py).
 - [Adapter dependency checks](../../tests/test_layers.py):
   `test_builtin_adapter_dependencies` checks standard-library-only external imports.
 - [Isolated source-loading tests](../../tests/test_adapters_builtin.py):
