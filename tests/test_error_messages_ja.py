@@ -724,6 +724,23 @@ def test_check_name_shape_mismatch_has_no_nested_reason(
         assert "does not match" not in line
 
 
+def test_check_name_specific_reason_stays_nested_in_japanese(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A mismatch with a specific reason keeps the nested reason and translates it."""
+    init_project(tmp_path, "sample", "generic", [])
+    monkeypatch.chdir(tmp_path)
+    path = "assets/con_v001.png"
+    monkeypatch.setenv("PIPELINE_INIT_LANG", "ja")
+    assert main(["check", path]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out.splitlines()[0] == (
+        f"{path}: PI-N001 ファイル名がテンプレート {{asset}}_v{{version}}.{{ext}} と不一致: "
+        "無効な値: asset: 'con' (Windows の予約名)"
+    )
+
+
 @pytest.mark.parametrize("operation", ["load", "write"])
 def test_baseline_rewrapped_error_keeps_nested_reason(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str

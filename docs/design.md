@@ -351,7 +351,8 @@ subclasses whose value is the English text. For these reasons, `type(e.reason) i
 equality, hashing, and JSON serialization are unchanged.
 Template errors retain a nested message in their exception arguments; name mismatch reasons
 remain nested in PI-N001 findings, so the entire human reason can render in Japanese.
-A pure shape mismatch carries no nested reason in PI-N001 findings.
+The exception is a pure shape mismatch, whose reason would only repeat the template: such
+findings carry no nested reason.
 External TOML/JSON parser details, OS error strings, Python exception details, and adapter
 messages stay as supplied. Fixed surrounding sentences are translated; reasons consisting
 only of external text pass through unchanged. An explicit AST-test allowlist records those
