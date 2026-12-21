@@ -28,7 +28,7 @@ Actual compatibility with each DCC installation requires separate acceptance che
 
 Use only the Python standard library at runtime and require Python >=3.11.
 Package metadata declares `dependencies = []`.
-TOML parsing uses `tomllib`; filesystem paths use `pathlib`.
+TOML parsing uses `tomllib`.
 Runtime parsers perform semantic validation without a JSON Schema engine.
 
 Keep pytest, hypothesis, ruff, and mypy in the development dependency group.

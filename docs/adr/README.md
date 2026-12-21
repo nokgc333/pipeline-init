@@ -2,7 +2,7 @@
 
 These English Markdown Architecture Decision Records (MADR) document accepted
 decisions already implemented in the repository. Each record describes the
-problem, drivers, options implied by the design or code, outcome, consequences,
+problem, drivers, the obvious alternatives to the chosen option (not a record of past discussion), outcome, consequences,
 and links to implementation and tests. They complement the [design](../design.md)
 without reconstructing undocumented discussions or decision dates.
 
