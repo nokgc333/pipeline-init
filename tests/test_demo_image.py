@@ -12,6 +12,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = ROOT / "docs" / "images" / "quickstart.svg"
 SVG = "{http://www.w3.org/2000/svg}"
+IMAGE_URL = (
+    "https://raw.githubusercontent.com/nokgc333/pipeline-init/main/docs/images/quickstart.svg"
+)
 
 
 @pytest.fixture
@@ -41,12 +44,18 @@ def test_demo_xml() -> None:
     assert root.find(f"{SVG}desc") is not None
     assert "<script" not in content.lower()
     assert "http" not in content.replace('xmlns="http://www.w3.org/2000/svg"', "").lower()
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    message = next(line for line in readme.splitlines() if ": PI-N001 " in line)
     text = root.find(f"{SVG}text")
     assert text is not None
     lines = ["".join(line.itertext()) for line in text]
-    assert message in lines
+    for name in ("README.md", "README.ja.md"):
+        readme = (ROOT / name).read_text(encoding="utf-8")
+        readme_lines = {line.rstrip() for line in readme.splitlines()}
+        # Every real output line of the image also appears in the README text blocks.
+        for line in lines:
+            if not line.startswith("$ ") and line not in {"...", "No problems found"}:
+                assert line in readme_lines, (name, line)
+        assert "No problems found" in readme
+        assert f"]({IMAGE_URL})" in readme
     assert lines[-1] == "No problems found"
     assert lines[1:4] == ["created sample-game", "...", "created sample-game/pipeline.toml"]
 

@@ -33,6 +33,7 @@ def run_step(args: list[str], cwd: Path, expected: int) -> list[str]:
         text=True,
         encoding="utf-8",
         check=False,
+        timeout=60,
     )
     if result.returncode != expected:
         raise SystemExit(
@@ -50,8 +51,9 @@ def render_svg(lines: list[str]) -> bytes:
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}">',
         "<title>Quickstart terminal demo</title>",
-        "<desc>Real CLI output showing project initialization, a failing naming check "
-        "with a suggestion, and a passing check using the suggested name.</desc>",
+        "<desc>Terminal output of the quickstart, captured by running the real CLI: project "
+        "initialization (the middle of its output is elided with an ellipsis), a failing "
+        "naming check with a suggestion, and a passing check using the suggested name.</desc>",
         f'<rect width="{width}" height="{height}" rx="12" fill="#161b22"/>',
         '<circle cx="24" cy="22" r="6" fill="#ff5f57"/>',
         '<circle cx="44" cy="22" r="6" fill="#febc2e"/>',

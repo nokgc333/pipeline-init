@@ -18,7 +18,7 @@ Publishing uses PyPI Trusted Publishing (no API token is stored). The workflow
    and commits `uv.lock` (CI uses `uv sync --locked`), and updates the version pins that the docs and
    tests carry (`rev: vX.Y.Z` in the pre-commit examples and `uvx pipeline-init@X.Y.Z`, found with
    `grep -rn "<old version>"`). Merge it after CI is green.
-   When CLI output changes, regenerate the quickstart image with `python scripts/make_demo_svg.py`;
+   When CLI output changes, regenerate the quickstart image with `uv run python scripts/make_demo_svg.py`;
    otherwise `--check` and the demo image test fail.
 2. Confirm CI on `main` is green for the merge commit.
 3. Create the release from that commit:

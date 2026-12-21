@@ -57,7 +57,7 @@ assets/props/Tree_Model_v3.blend: PI-N001 File name does not match the template 
 1 errors
 ```
 
-![Terminal recording of the quickstart: init, a failing check with a suggestion, then a passing check](docs/images/quickstart.svg)
+![Terminal output of the quickstart: init, a failing check with a suggestion, then a passing check](https://raw.githubusercontent.com/nokgc333/pipeline-init/main/docs/images/quickstart.svg)
 
 Use the suggested name and the same command prints `No problems found` with exit code `0`.
 The configuration that `init` created is `sample-game/pipeline.toml`:
