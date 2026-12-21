@@ -7,11 +7,19 @@ Project scaffolding, naming-convention checks and safe version bumps for game pi
 
 ## Status
 
-Beta features are complete except for verification inside real DCCs. Project initialization,
-file checks, version bumps, diagnosis, schema export, and the shared configuration reader work today.
-Version-control integration examples are available; real Perforce checks are pending.
-English and Japanese command messages and configuration error reasons are available.
-v1.0 is targeted for late December 2026.
+1.0.0 is the first stable release. All planned v1.0 features are implemented:
+`init`, `check`, `bump`, `doctor`, `schema`, exclusions, exceptions, baselines,
+the Houdini, Unreal Engine, and Blender adapters, the shared configuration reader, JSON output,
+version-control integration examples, and English and Japanese command messages and configuration error reasons.
+IF-001 through IF-005 and the public Python API are frozen for 1.x within the scope defined in
+[Interface stability (1.x)](docs/design.md).
+
+The smoke script passed headlessly in Blender 4.5.3 and Houdini 22.0.508.
+Houdini 20.5 and a Houdini GUI session, Unreal Engine 5.4+, adapter output inside Blender and Unreal,
+and real Perforce remain unverified; Perforce tests use a fake `p4`.
+Unreal Engine 5.1 ships Python 3.9.7, below the supported range.
+See the [DCC acceptance records](docs/dcc-check.md) for the tested checkouts and scope,
+and [Known gaps](docs/traceability.md#known-gaps) for remaining verification limits.
 
 Implemented:
 
@@ -169,12 +177,12 @@ git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -
 Install pre-commit 3.2.0 or newer separately and add this `.pre-commit-config.yaml` to your Git repository.
 The hook environment requires Python 3.11+; set `language_version: python3.11` on each hook
 in your configuration if needed.
-`v0.2.0` is the latest release at the time of writing; use the release tag you want to pin.
+`v1.0.0` is the latest release at the time of writing; use the release tag you want to pin.
 
 ```yaml
 repos:
   - repo: https://github.com/nokgc333/pipeline-init
-    rev: v0.2.0 # Use a released tag
+    rev: v1.0.0 # Use a released tag
     hooks:
       - id: pipeline-init-check
       - id: pipeline-init-check-all
@@ -217,7 +225,7 @@ uvx pipeline-init check --all
 ```
 
 Unpinned installs track the latest release. For reproducibility, pin the version with
-`uvx pipeline-init@0.2.0`.
+`uvx pipeline-init@1.0.0`.
 The changed-files test uses a temporary Git repository and pipes the diff into
 `python -B -m pipeline_init check --stdin -z`: valid names exit `0`, invalid names exit `1`,
 and deleted invalid names are excluded. Remote installation and hosted Actions require
@@ -252,7 +260,7 @@ Embedded newlines remain part of one name; NUL cannot occur in depot filenames.
 `--p4` defaults to `p4`; `--pipeline-init` defaults to `pipeline-init`.
 Both accept command strings split using POSIX `shlex` quoting, including on Windows;
 quote executable paths with spaces accordingly. For example, the latter accepts
-`uvx pipeline-init@0.2.0`.
+`uvx pipeline-init@1.0.0`.
 Commands run as argument lists without a shell. Connection arguments can be passed through
 `--p4 "p4 -p %serverport% -u svc_pipeline"`; `%serverport%` is a trigger-table variable.
 This is an example and has not been verified on a real server.

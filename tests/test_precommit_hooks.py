@@ -73,7 +73,7 @@ def test_integration_documentation(readme: str) -> None:
     for required in (
         ".pre-commit-config.yaml",
         "https://github.com/nokgc333/pipeline-init",
-        "rev: v0.2.0",
+        "rev: v1.0.0",
         "pipeline-init-check-all",
         "pre-commit run --hook-stage manual",
         "SKIP=pipeline-init-check git commit",
@@ -82,7 +82,7 @@ def test_integration_documentation(readme: str) -> None:
         "NFR-001",
         "3.2.0",
         "language_version",
-        "uvx pipeline-init@0.2.0",
+        "uvx pipeline-init@1.0.0",
         '--p4 "p4 -p %serverport% -u svc_pipeline"',
         "--timeout",
         "examples/github-actions/pipeline-init.yml",

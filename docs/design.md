@@ -1,8 +1,10 @@
 # Design
 
-Implemented: IF-001 project configuration, including optional `project.ruleset_file`,
+1.0.0 is the first stable release; all planned v1.0 features are implemented.
+This includes IF-001 project configuration, including optional `project.ruleset_file`,
 and IF-002 JSON results and exit codes for `init`, `check`, `bump`, `doctor`, and file schema exports.
-Beta features are complete except for real-DCC acceptance checks.
+Real-machine acceptance remains incomplete; see [DCC checks](dcc-check.md) and
+[Known gaps](traceability.md#known-gaps) for the verified scope and pending checks.
 IF-004 discovery, initialization, and the Houdini, Unreal Engine, and Blender adapters are implemented.
 FR-012 version-control examples and IF-005 input are implemented; real Perforce checks are pending.
 IF-003 report output and IF-005 standard-input path lists are implemented.
@@ -485,7 +487,7 @@ passes the base ref through an environment variable, and pins actions to the CI 
 The changed-files step uses `shell: bash` for `-eo pipefail`; equivalent README commands
 start with `set -o pipefail` so failed diffs block the check.
 Unpinned installs track the latest release; for reproducibility, pin the version with
-`uvx pipeline-init@0.2.0`.
+`uvx pipeline-init@1.0.0`.
 Schedule and dispatch events run `--all`.
 
 The Perforce trigger reads all `p4 -G describe -s` marshal records, filters deleted actions
@@ -637,15 +639,17 @@ exists since #60. No path-safety bypass was found. This was a one-off run, not p
 
 ## Milestones
 
-- Alpha, 2026-12-14 (0.1.0): ruleset format, configuration reader, JSON output and exit codes,
-  then `init` and bundled `game-ue` and `generic` rulesets, in that order.
-  Exit requires the alpha scope, passing CI on three OSes, and DCC reader checks.
-- Beta, 2026-12-21 (0.2.0): `check`, exclusions and reasoned exceptions, baselines, `bump`,
-  three DCC adapters, then `doctor` and `schema` diagnostics.
-  Exit requires the beta scope, quality targets, and a reproducible bundled-ruleset workflow.
-- v1.0, 2026-12-28: version-control integration examples, English and Japanese messages,
-  documentation, and demos, following the beta scope.
-  Exit requires bilingual READMEs, design records, security guidance, demos, and frozen IF-001–IF-005.
+- Alpha (0.1.0, target 2026-12-14): delivered the ruleset format, configuration reader,
+  JSON output and exit codes, then `init` and bundled `game-ue` and `generic` rulesets, in that order.
+- Beta (0.2.0, target 2026-12-21): delivered `check`, exclusions and reasoned exceptions,
+  baselines, `bump`, three DCC adapters, then `doctor` and `schema` diagnostics.
+- v1.0 (1.0.0, target 2026-12-28): version-control integration examples and English and Japanese
+  messages are implemented. Exit criteria are met except for the real-machine acceptance checks
+  listed in [DCC checks](dcc-check.md) and [Known gaps](traceability.md#known-gaps), including real Perforce.
+  Completed criteria: [bilingual](../README.md) [READMEs](../README.ja.md),
+  [design records (ADRs)](adr/README.md), [security guidance](../SECURITY.md),
+  demos in the READMEs and [quickstart image](images/quickstart.svg), and
+  frozen IF-001–IF-005 as defined in Interface stability (1.x) above.
 
 ## Architecture decisions
 

@@ -7,10 +7,18 @@
 
 ## 状態
 
-実DCCでの検証を除き、βの機能は実装済み。プロジェクトの初期化・ファイルの検査・版の繰り上げ・診断・スキーマ出力・共通設定の読み込みを利用できる。
-バージョン管理連携の例を用意済み。実 Perforce での確認は未実施。
-コマンドのメッセージと設定エラーの理由は、英語・日本語に対応済み。
-v1.0は2026年12月下旬を予定。
+1.0.0は最初の安定版。v1.0で予定した機能はすべて実装済み。
+`init`・`check`・`bump`・`doctor`・`schema`、除外・例外・ベースライン、
+Houdini・Unreal Engine・Blenderのアダプター、共通設定の読み込み、JSON出力、
+バージョン管理連携の例、英語・日本語のコマンドメッセージと設定エラーの理由に対応する。
+IF-001〜IF-005と公開Python APIは、[Interface stability (1.x)](docs/design.md)で定めた範囲で1.xを通じて凍結する。
+
+スモークスクリプトはBlender 4.5.3とHoudini 22.0.508でヘッドレス実行に成功した。
+Houdini 20.5とHoudiniのGUIセッション、Unreal Engine 5.4+、Blender・Unreal内でのアダプター出力、
+実Perforceは未検証。Perforceのテストには偽の `p4` を使っている。
+Unreal Engine 5.1に同梱されるPython 3.9.7はサポート範囲を下回る。
+検証したチェックアウトと範囲は[DCC検証記録](docs/dcc-check.md)、残る検証上の制約は
+[Known gaps](docs/traceability.md#known-gaps)を参照。
 
 実装済み:
 
@@ -166,12 +174,12 @@ git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -
 pre-commit 3.2.0 以上を別途インストールし、Git リポジトリに `.pre-commit-config.yaml` を追加する。
 フック環境には Python 3.11 以上が必要。必要に応じて利用側の設定で、
 各フックに `language_version: python3.11` を指定する。
-`v0.2.0` は執筆時点の最新リリースである。固定したいリリースのタグを指定する。
+`v1.0.0` は執筆時点の最新リリースである。固定したいリリースのタグを指定する。
 
 ```yaml
 repos:
   - repo: https://github.com/nokgc333/pipeline-init
-    rev: v0.2.0 # Use a released tag
+    rev: v1.0.0 # Use a released tag
     hooks:
       - id: pipeline-init-check
       - id: pipeline-init-check-all
@@ -212,7 +220,7 @@ uvx pipeline-init check --all
 ```
 
 バージョンを指定しない場合は最新リリースを追従する。再現性のため、
-`uvx pipeline-init@0.2.0` でバージョンを固定する。
+`uvx pipeline-init@1.0.0` でバージョンを固定する。
 変更ファイルのテストは一時 Git リポジトリの diff を
 `python -B -m pipeline_init check --stdin -z` に渡す。
 正常名は `0`、違反名は `1` で終了し、削除済みの違反名は除外される。
@@ -248,7 +256,7 @@ depot パスの `%40`・`%23`・`%2A`・`%25` だけを1回復号してから照
 `--p4` の既定値は `p4`、`--pipeline-init` は `pipeline-init`。
 両方とも Windows を含め POSIX 形式の `shlex` で分割するので、空白のある実行パスは
 その形式で引用する。後者には例えば
-`uvx pipeline-init@0.2.0` を指定できる。
+`uvx pipeline-init@1.0.0` を指定できる。
 シェルを使わず引数リストで起動する。
 接続引数は `--p4 "p4 -p %serverport% -u svc_pipeline"` のように渡せる。
 `%serverport%` はトリガーテーブルの変数。この例は実サーバーでは未検証。

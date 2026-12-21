@@ -47,7 +47,7 @@ cd "$PIPELINE_INIT_SRC"
 For a wheel, instead use:
 
 ```sh
-export PIPELINE_INIT_SRC="/absolute/path/pipeline_init-0.2.0-py3-none-any.whl"
+export PIPELINE_INIT_SRC="/absolute/path/pipeline_init-1.0.0-py3-none-any.whl"
 cd /absolute/path/pipeline-init
 ```
 
@@ -61,7 +61,7 @@ Set-Location 'C:\work\pipeline-init'
 For a wheel, set it to the full wheel filename instead:
 
 ```powershell
-$env:PIPELINE_INIT_SRC = 'C:\wheels\pipeline_init-0.2.0-py3-none-any.whl'
+$env:PIPELINE_INIT_SRC = 'C:\wheels\pipeline_init-1.0.0-py3-none-any.whl'
 ```
 
 For Windows Command Prompt, the equivalent assignment is:
