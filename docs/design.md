@@ -8,6 +8,7 @@ FR-012 version-control examples and IF-005 input are implemented; real Perforce 
 IF-003 report output and IF-005 standard-input path lists are implemented.
 FR-013 command messages and configuration error reasons support English and Japanese.
 The public Python API and bundled rulesets are available; see the [README](../README.md).
+Requirement-to-implementation mapping: [traceability](traceability.md).
 
 ## Purpose and scope
 
