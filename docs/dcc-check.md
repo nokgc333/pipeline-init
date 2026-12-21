@@ -204,9 +204,9 @@ deferred; its row stays pending until a payload is returned and reviewed as FR-0
 
 | DCC | Version | Python | ok | load_ms | Date |
 | --- | --- | --- | --- | --- | --- |
-| Houdini | 22.0.508 (Indie Steam Edition, `hython`, checkout of `main` at 59d45f2; 20.5 not run) | 3.13.17 | true | 0.37 | 2026-12-20 |
+| Houdini | 22.0.508 (Indie Steam Edition, `hython`, the 1.0.0 wheel built from the release branch; 20.5 not run) | 3.13.17 | true | 0.53 | 2026-12-22 |
 | Unreal Engine | 5.4+; deferred (5.1 ships Python 3.9.7, below the supported range) | Pending | Pending | Pending | Pending |
-| Blender | 4.5.3 (`--background`, checkout of `main` at 0143940, before the Python version check) | 3.11.11 | true | 0.39 | 2026-12-20 |
+| Blender | 4.5.3 (`--background`, the 1.0.0 wheel built from the release branch) | 3.11.11 | true | 0.56 | 2026-12-22 |
 
 [houdini-cli]: https://www.sidefx.com/docs/houdini/hom/commandline
 [blender-cli]:
