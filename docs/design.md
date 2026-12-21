@@ -311,8 +311,9 @@ Success exits 0 and unexpected internal failures exit 5.
 
 ### FR-013: Message language
 
-The core `messages` module imports only the standard library. `CATALOG` maps stable keys
-such as `check.summary` to English and Japanese `str.format` templates with identical named fields.
+The core `messages` module imports only the standard library. `CATALOG` maps keys such as
+`check.summary` to English and Japanese `str.format` templates with identical named fields.
+These keys are stable within the codebase, not a public compatibility contract.
 `msg()` returns a `Msg`, a `str` subclass whose value is always the English text.
 It keeps the key and stringified parameters; braces in parameter values are never parsed again.
 Nested messages retain their keys separately, allowing truncated collision lists and composed
@@ -512,35 +513,72 @@ Real Perforce and DCC acceptance remain the user's responsibility; no real serve
 
 ### Interface stability (1.x)
 
-- Effective from package 1.0.0, IF-001 through IF-005 and the public Python reader API
-  are frozen for the entire 1.x line. Releases in 0.x may still change these contracts.
+Effective from package 1.0.0, IF-001 through IF-005 and the public Python reader API
+are frozen for the entire 1.x line. NFR-006 also applies SemVer to the public API and CLI.
+Releases in 0.x may still change these contracts.
 
 | Contract | Frozen surface |
 | --- | --- |
-| IF-001 | Documented project TOML fields: `pipeline.schema_version` (currently `"1.0"`), `project.name`, `ruleset`, `ruleset_version`, optional `ruleset_file`, `dcc.<name>.enabled` and settings, and `tool.<name>` tables. The packaged schema accepts major 1 with any supported numeric minor, rather than requiring the literal `"1.0"`. |
-| IF-002 | JSON envelope keys `schema_version`, `command`, `exit_code`, `result`, `error`; error detail keys `source`, `location`, `reason`; and the exit-code table above. Existing codes and their meanings never change; no new exit codes in 1.x. |
-| IF-003 | Report `format = "pipeline-report"`, `version` (currently `"1.0"`), top-level and finding field names shown above, and rule IDs `PI-N001`, `PI-P001`, `PI-C001`, `PI-L001`, `PI-K001`, `PI-X001`, `PI-X002`, `PI-B001`. Only the first five are exception/baseline targets; the other three report exception-review and stale-baseline diagnostics. |
-| IF-004 | Entry-point group `pipeline_init.adapters`, zero-argument factory, and the `Adapter`, `AdapterContext`, `OutputFile`, `AdapterPlan` shapes defined in `registry.py`. |
-| IF-005 | Standard-input path lists: `check --stdin` for newline delimiters and `-z` for NUL delimiters. |
-| Python reader API | Exports in `pipeline_init.__all__`: `NameMismatchError`, `Project`, `__version__`, `load`. |
+| IF-001 | Project TOML fields: `pipeline.schema_version` (currently `"1.0"`), `project.name`, `ruleset`, `ruleset_version`, optional `ruleset_file`, `dcc.<name>` and `tool.<name>` tables. Each DCC table requires boolean `enabled`; all other keys are opaque pass-through settings owned by the adapter/consumer, whose meanings are not frozen. The loader does not interpret `content_root`; the Unreal adapter generates its own content root. The schema accepts major 1 with any numeric minor (one to nine digits per component); the loader accepts a newer minor with a warning. |
+| IF-002 | Envelope keys `schema_version`, `command`, `exit_code`, `result`, `error`; error keys `source`, `location`, `reason`; the per-command results below; and the handled exit-code table above. Existing codes and meanings stay fixed, with no new handled codes in 1.x. Interrupts (for example 130), interpreter-level failures, and import failures before the CLI boundary are outside that table; consumers must treat unknown codes as failure. |
+| IF-003 | Report `format = "pipeline-report"`, `version = "1.0"`, top-level and finding fields shown above, summary keys `error`, `warning`, `baselined`, and severity values `error`, `warning`. Existing rule IDs are `PI-N001`, `PI-P001`, `PI-C001`, `PI-L001`, `PI-K001`, `PI-X001`, `PI-X002`, `PI-B001`. Only the first five are exception/baseline targets; the others diagnose exception review and stale baselines. |
+| IF-004 | Entry-point group `pipeline_init.adapters`, zero-argument factory, and `pipeline_init.registry.Adapter`, `AdapterContext`, `OutputFile`, `AdapterPlan`. Method signatures are `default_folders(self)`, `output_files(self, context)`, `rule_defaults(self)`; their return types and dataclass field names, order, and required/default status are pinned by the stability tests. No required protocol members or required dataclass fields may be added in 1.x; added fields must have defaults and added protocol behavior must be optional for existing adapters. Documented Unreal JSON keys are `format` (`pipeline-init-unreal`), `version` (`"1.0"`), `project`, `content_root`, `content_folders`, `asset_prefixes`; Blender keys are `format` (`pipeline-init-blender`), `version` (`"1.0"`), `project`, `relative_paths`, `folders` (with `libraries`, `textures`). |
+| IF-005 | `check --stdin` accepts newline-delimited paths; `-z` selects NUL delimiters. |
+| Python reader API | `pipeline_init.load(start=".", ruleset=None)`, `pipeline_init.Project(root, config, ruleset)`, `pipeline_init.__version__`, `pipeline_init.NameMismatchError`. Project members are `root`, `config`, `ruleset`, `dcc(name)`, `parse(path, template="file")`, `format(template="file", /, **tokens)` with the documented immutable values and return behavior. Reader attributes used by the README and DCC smoke check are `config.name`, `ruleset.name`, `ruleset.version`, `ruleset.allowed_extensions(folder)`, `ruleset.is_excluded(path)`, and `dcc(name).enabled`. Other implementation attributes are not frozen by this row. |
+| Reader exceptions | Names and import paths: `pipeline_init.config.project.ConfigError`, `pipeline_init.config.project.ConfigWarning`, `pipeline_init.config.rulesets.RulesetError`, `pipeline_init.errors.PipelineInitError`, and `pipeline_init.NameMismatchError`. Catch `ConfigError`/`RulesetError` for load/settings errors (both derive from `PipelineInitError`), `NameMismatchError` for naming errors; `ConfigWarning` is a warning category, not a load failure. Incidental re-exports are not covered. |
+| CLI and hooks | Command and option names below, plus hook IDs `pipeline-init-check` and `pipeline-init-check-all` in `.pre-commit-hooks.yaml`. |
+| User-authored files | Baseline JSON: `format = "pipeline-baseline"`, `version = "1.0"`, `findings` entries with `path`, `rule_id`. Exceptions TOML: `[[exception]]` with `path`, `rule`, `reason`/`approver` (default empty strings), optional `expires` (local date); no version field. Ruleset TOML top-level properties: `ruleset`, `tokens`, `templates`, `layout`, `placement`, `exclude`; `ruleset.version` is a three-component ruleset data version, not a format version. Existing documented keys retain their meanings. |
 
-- Minor releases may add optional fields, commands, options, rule IDs, and adapters.
-  Each addition to a versioned document bumps its minor `schema_version` or `version`
-  (`"1.1"`, etc.). Readers retain the major/minor rule: reject a different major,
-  accept a newer minor with a warning, and ignore unknown fields.
-  The project reader implements this rule; JSON envelope and report consumers must
-  implement it themselves, since this package supplies no readers for those documents.
-  Patch releases never change a contract.
-- Removing or renaming a field, command, option, rule ID, or exit code; changing a type
-  or meaning; making an optional field required; changing the entry-point group; or
-  changing exit-code meanings needs a major release.
-- Human-readable English or Japanese text (including finding messages), diagnostic
-  order on standard error, suggestion heuristics, message catalog keys, internal modules
-  (anything not in `pipeline_init.__all__`, except the explicitly frozen interfaces above),
-  performance numbers, and bundled ruleset contents are outside the contract.
-  Rulesets carry their own versions; see [Rulesets and schemas](#rulesets-and-schemas).
-- Deprecated items keep working with a documented warning for at least one minor
-  release before a major release may remove them.
+CLI names (global options precede the command; every parser has `-h`, `--help`):
+
+- Global: `--version`, `--format {human,json}`, `--debug`.
+- `init [path]`: `--name`, `--ruleset`, `--add-missing`, `--dcc`, `--dry-run`.
+- `check [PATH...]`: `--ruleset`, `--stdin`, `-z`, `--all`, `--no-baseline`, `--write-baseline`.
+- `bump PATH`: `--apply`, `--ruleset`.
+- `doctor [PATH]`: `--ruleset`.
+- `schema {project,ruleset}`: `--output`.
+
+Per-command JSON `result` shapes are fixed:
+
+- `init` (including add-missing and dry-run): `dry_run` (boolean), `created` (list of path strings).
+- `check`: the IF-003 report above, including when writing a baseline.
+- `bump`: `source`, `next` (project-relative paths), `version` (integer), `applied` (boolean).
+- `doctor`: `problems` (entries with `check`, `severity`, `location`, `message`) and
+  `summary` (`error`, `warning` counts), including diagnosis failures.
+- `schema --output`: `name`, `path`. Without `--output`, raw schema output bypasses the envelope.
+
+Minor releases may add optional fields, commands, options, rule IDs, and adapters.
+An optional field added to a versioned document bumps that document's minor version;
+new per-command `result` fields bump the envelope `schema_version` minor.
+Adding a rule ID does not change report shape and does not bump the report version;
+report consumers must tolerate unknown rule IDs.
+Envelope/report consumers must reject a different major, accept a newer minor with a warning,
+and ignore unknown fields; this package supplies no readers for those documents.
+The project reader implements that rule. The baseline reader accepts any numeric 1.x minor
+within its four-digit component limits silently, but rejects unknown document and entry keys.
+The exceptions reader also rejects unknown keys; neither reader ignores unknown fields.
+A minor release may add optional baseline/exception keys, but an older release rejects a file
+using those keys. Exceptions have no document version to bump.
+The ruleset parser and schema allow unknown top-level keys; some nested tables reject unknown
+keys (for example layout). Optional additions to those closed tables have the same older-reader
+limitation. Ruleset data versions reject a recorded/loaded major mismatch and warn on any other
+version difference; this is not a newer-minor format acceptance rule.
+
+Patch releases do not change a contract, except that a security fix may start rejecting input
+that was accepted unsafely. Such a change is named in the release notes and SECURITY.md.
+Removing or renaming a pinned item; changing its signature, type, or meaning; making an optional
+field required; or changing the entry-point group needs a major release.
+Additions allowed above require deliberate updates to the golden tests and the applicable
+version bump, rather than a major release.
+
+Human-readable English or Japanese text (including finding messages), diagnostic order on
+standard error, suggestion heuristics, message catalog keys, performance numbers, and bundled
+ruleset contents are outside the contract. Rulesets carry their own versions; see
+[Rulesets and schemas](#rulesets-and-schemas).
+Modules are internal except for the documented import paths and members explicitly listed here
+and the interfaces documented in IF-001 through IF-005; an importable helper alone is not public.
+Deprecated items keep working with a documented warning for at least one minor release before
+a major release may remove them.
 
 ## Safety principles
 
