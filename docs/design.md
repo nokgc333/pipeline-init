@@ -571,9 +571,8 @@ exists since #60. No path-safety bypass was found. This was a one-off run, not p
 
 ## Architecture decisions
 
-Future English MADR records will live in `docs/adr/` and cover:
-
-- Zero runtime dependencies and compatibility with bundled DCC Python.
-- Layer boundaries and adapter discovery through entry points.
-- TOML configuration and the shared reader contract.
-- Configuration schema versioning and compatibility policy.
+English MADR records document the accepted decisions:
+[zero runtime dependencies](adr/0001-zero-runtime-dependencies.md),
+[layers and adapter entry points](adr/0002-layers-and-adapter-entry-points.md),
+[TOML configuration and shared reader](adr/0003-toml-configuration-and-shared-reader.md),
+and [schema versioning and compatibility](adr/0004-schema-versioning-and-compatibility.md).
