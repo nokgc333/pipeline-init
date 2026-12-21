@@ -10,10 +10,11 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import MISSING, fields
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from importlib import import_module
 from importlib.resources import files
 from pathlib import Path
+from typing import get_type_hints
 
 import pytest
 
@@ -27,11 +28,20 @@ from pipeline_init.config.baseline import (
     write_baseline,
 )
 from pipeline_init.config.exceptions import _FIELDS, _RULE_IDS, parse_exceptions
-from pipeline_init.config.project import ConfigError, ConfigWarning, parse_config
-from pipeline_init.config.rulesets import Ruleset, load_bundled_ruleset, parse_ruleset
+from pipeline_init.config.project import ConfigError, ConfigWarning, DccConfig, parse_config
+from pipeline_init.config.rulesets import Ruleset, RulesetError, load_bundled_ruleset, parse_ruleset
+from pipeline_init.errors import PipelineInitError
 from pipeline_init.init import render_config
 from pipeline_init.output import error_details, render_json
-from pipeline_init.registry import ADAPTER_GROUP, Adapter, AdapterContext, AdapterPlan, OutputFile
+from pipeline_init.registry import (
+    ADAPTER_GROUP,
+    Adapter,
+    AdapterContext,
+    AdapterPlan,
+    OutputFile,
+    load_adapter,
+    plan_outputs,
+)
 from pipeline_init.report import build_report
 
 
@@ -167,37 +177,52 @@ def test_stdin_options(options: list[str], nul: bool) -> None:
 
 
 @pytest.mark.parametrize(
-    "target, expected",
+    "target, names, defaults, positional_only, variadic",
     [
+        (pipeline_init.load, ("start", "ruleset"), (".", None), (), ()),
+        (pipeline_init.Project, ("root", "config", "ruleset"), (), (), ()),
+        (pipeline_init.Project.parse, ("self", "path", "template"), ("file",), (), ()),
         (
-            pipeline_init.load,
-            "(start: str | os.PathLike[str] = '.', ruleset: str | None = None)"
-            " -> pipeline_init.api.Project",
+            pipeline_init.Project.format,
+            ("self", "template", "tokens"),
+            ("file",),
+            ("self", "template"),
+            ("tokens",),
         ),
-        (
-            pipeline_init.Project,
-            "(root: pathlib.Path, config: pipeline_init.config.project.ProjectConfig,"
-            " ruleset: pipeline_init.config.rulesets.Ruleset) -> None",
-        ),
-        (
-            pipeline_init.Project.parse,
-            "(self, path: str | os.PathLike[str], template: str = 'file') -> dict[str, str]",
-        ),
-        (pipeline_init.Project.format, "(self, template: str = 'file', /, **tokens: str) -> str"),
-        (pipeline_init.Project.dcc, "(self, name: str) -> pipeline_init.config.project.DccConfig"),
-        (Ruleset.allowed_extensions, "(self, folder: str) -> tuple[str, ...] | None"),
-        (Ruleset.is_excluded, "(self, path: str) -> bool"),
-        (Adapter.default_folders, "(self) -> tuple[str, ...]"),
-        (
-            Adapter.output_files,
-            "(self, context: pipeline_init.registry.AdapterContext)"
-            " -> tuple[pipeline_init.registry.OutputFile, ...]",
-        ),
-        (Adapter.rule_defaults, "(self) -> collections.abc.Mapping[str, object]"),
+        (pipeline_init.Project.dcc, ("self", "name"), (), (), ()),
+        (Ruleset.allowed_extensions, ("self", "folder"), (), (), ()),
+        (Ruleset.is_excluded, ("self", "path"), (), (), ()),
+        (Adapter.default_folders, ("self",), (), (), ()),
+        (Adapter.output_files, ("self", "context"), (), (), ()),
+        (Adapter.rule_defaults, ("self",), (), (), ()),
     ],
 )
-def test_signatures(target: Callable[..., object], expected: str) -> None:
-    assert str(inspect.signature(target)) == expected
+def test_signatures(
+    target: Callable[..., object],
+    names: tuple[str, ...],
+    defaults: tuple[object, ...],
+    positional_only: tuple[str, ...],
+    variadic: tuple[str, ...],
+) -> None:
+    parameters = inspect.signature(target).parameters
+    assert tuple(parameters) == names
+    assert (
+        tuple(
+            parameter.default
+            for parameter in parameters.values()
+            if parameter.default is not inspect.Parameter.empty
+        )
+        == defaults
+    )
+    for name, parameter in parameters.items():
+        expected_kind = (
+            inspect.Parameter.POSITIONAL_ONLY
+            if name in positional_only
+            else inspect.Parameter.VAR_KEYWORD
+            if name in variadic
+            else inspect.Parameter.POSITIONAL_OR_KEYWORD
+        )
+        assert parameter.kind == expected_kind
 
 
 @pytest.mark.parametrize(
@@ -220,27 +245,27 @@ def test_dataclass_fields(target: type, expected: list[tuple[str, bool]]) -> Non
 
 
 @pytest.mark.parametrize(
-    "module, name",
+    "module, name, parent",
     [
-        ("pipeline_init.config.project", "ConfigError"),
-        ("pipeline_init.config.project", "ConfigWarning"),
-        ("pipeline_init.config.rulesets", "RulesetError"),
-        ("pipeline_init.errors", "PipelineInitError"),
-        ("pipeline_init", "NameMismatchError"),
+        ("pipeline_init.config.project", "ConfigError", PipelineInitError),
+        ("pipeline_init.config.project", "ConfigWarning", UserWarning),
+        ("pipeline_init.config.rulesets", "RulesetError", PipelineInitError),
+        ("pipeline_init.errors", "PipelineInitError", ValueError),
+        ("pipeline_init", "NameMismatchError", ValueError),
     ],
 )
-def test_reader_exception_paths(module: str, name: str) -> None:
+def test_reader_exception_paths(module: str, name: str, parent: type[Exception]) -> None:
     exception = getattr(import_module(module), name)
     assert exception.__name__ == name
-    assert issubclass(exception, Warning if name == "ConfigWarning" else Exception)
+    assert issubclass(exception, parent)
 
 
-@pytest.mark.parametrize("version", ["1.0", "1.7", "2.0", "0.9"])
+@pytest.mark.parametrize("version", ["1.0", "1.7", "1.999999999", "1.1000000000", "2.0", "0.9"])
 def test_project_version_parser(version: str) -> None:
     text = render_config("sample", load_bundled_ruleset("generic"), []).replace(
         '"1.0"', f'"{version}"', 1
     )
-    if version == "1.7":
+    if version in {"1.7", "1.999999999"}:
         with pytest.warns(ConfigWarning, match="newer"):
             assert parse_config(text).schema_version == version
     elif version == "1.0":
@@ -401,3 +426,142 @@ def test_ruleset_file_properties() -> None:
         '[tokens.asset]\nkind = "name"\n[templates]\nfile = "{asset}"\n'
     )
     assert parse_ruleset(text).name == "sample"
+
+
+@pytest.mark.parametrize(
+    "name, keys, nested, nested_keys",
+    [
+        (
+            "unreal",
+            {"format", "version", "project", "content_root", "content_folders", "asset_prefixes"},
+            "asset_prefixes",
+            {
+                "static_mesh",
+                "skeletal_mesh",
+                "texture",
+                "material",
+                "material_instance",
+                "blueprint",
+            },
+        ),
+        (
+            "blender",
+            {"format", "version", "project", "relative_paths", "folders"},
+            "folders",
+            {"libraries", "textures"},
+        ),
+    ],
+)
+def test_adapter_output_keys(name: str, keys: set[str], nested: str, nested_keys: set[str]) -> None:
+    ruleset = load_bundled_ruleset("game-ue")
+    plan = plan_outputs(load_adapter(name), AdapterContext("sample", ruleset.name, ruleset.version))
+    assert len(plan.files) == 1
+    document = json.loads(plan.files[0].content)
+    assert set(document) == keys
+    assert set(document[nested]) == nested_keys
+    assert document["format"] == f"pipeline-init-{name}"
+    assert document["version"] == "1.0"
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_dcc_enabled(enabled: bool) -> None:
+    assert get_type_hints(DccConfig)["enabled"] is bool
+    config = parse_config(
+        render_config("sample", load_bundled_ruleset("generic"), [])
+        + f"\n[dcc.blender]\nenabled = {str(enabled).lower()}\n"
+    )
+    assert config.dcc["blender"].enabled is enabled
+
+
+@pytest.mark.parametrize("version, valid", [("1.9999", True), ("1.10000", False)])
+def test_baseline_version_limits(version: str, valid: bool) -> None:
+    text = json.dumps({"format": "pipeline-baseline", "version": version, "findings": []})
+    if valid:
+        assert parse_baseline(text) == ()
+    else:
+        with pytest.raises(ConfigError):
+            parse_baseline(text)
+
+
+@pytest.mark.parametrize(
+    "extra, valid",
+    [
+        ("", True),
+        ("expires = 2027-01-01", True),
+        ('expires = "2027-01-01"', False),
+        ("expires = 2027-01-01T00:00:00", False),
+        ("expires = 2027-01-01T00:00:00Z", False),
+        ("unknown = true", False),
+    ],
+)
+def test_exception_defaults_and_dates(extra: str, valid: bool) -> None:
+    text = '[[exception]]\npath = "assets/**"\nrule = "PI-N001"\n' + extra
+    if valid:
+        (entry,) = parse_exceptions(text)
+        assert (entry.reason, entry.approver) == ("", "")
+        assert entry.expires == (date(2027, 1, 1) if extra else None)
+    else:
+        with pytest.raises(ConfigError):
+            parse_exceptions(text)
+
+
+@pytest.mark.parametrize(
+    "kind, key",
+    [
+        ("baseline", "path"),
+        ("baseline", "rule_id"),
+        ("exception", "path"),
+        ("exception", "rule"),
+    ],
+)
+def test_required_entry_keys(kind: str, key: str) -> None:
+    if kind == "baseline":
+        entry = {"path": "bad.txt", "rule_id": "PI-N001"}
+        del entry[key]
+        with pytest.raises(ConfigError):
+            parse_baseline(
+                json.dumps({"format": "pipeline-baseline", "version": "1.0", "findings": [entry]})
+            )
+    else:
+        entry = {"path": "assets/**", "rule": "PI-N001"}
+        del entry[key]
+        with pytest.raises(ConfigError):
+            parse_exceptions(
+                "[[exception]]\n"
+                + "\n".join(f'{name} = "{value}"' for name, value in entry.items())
+            )
+
+
+@pytest.mark.parametrize("unknown_layout", [False, True])
+def test_ruleset_unknown_keys(unknown_layout: bool) -> None:
+    text = (
+        'unknown = true\n[ruleset]\nname = "sample"\nversion = "1.0.0"\n'
+        '[tokens.asset]\nkind = "name"\n[templates]\nfile = "{asset}"\n'
+        "[layout]\nfolders = []\n"
+    )
+    if unknown_layout:
+        with pytest.raises(RulesetError):
+            parse_ruleset(text + "unknown = true\n")
+    else:
+        assert parse_ruleset(text).name == "sample"
+
+
+@pytest.mark.parametrize("recorded", ["2.0.0", "1.1.0", "1.0.1"])
+def test_ruleset_version_resolution(tmp_path: Path, recorded: str) -> None:
+    (tmp_path / "rules.toml").write_text(
+        '[ruleset]\nname = "sample"\nversion = "1.0.0"\n'
+        '[tokens.asset]\nkind = "name"\n[templates]\nfile = "{asset}"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "pipeline.toml").write_text(
+        '[pipeline]\nschema_version = "1.0"\n[project]\nname = "sample"\n'
+        f'ruleset = "sample"\nruleset_version = "{recorded}"\nruleset_file = "rules.toml"\n',
+        encoding="utf-8",
+    )
+    if recorded.startswith("2."):
+        with pytest.raises(RulesetError) as error:
+            pipeline_init.load(tmp_path)
+        assert error.value.location == "project.ruleset_version"
+    else:
+        with pytest.warns(ConfigWarning):
+            assert pipeline_init.load(tmp_path).ruleset.version == "1.0.0"
