@@ -41,7 +41,7 @@ Raw `schema NAME` output without `--output` is the documented envelope exception
 
 The Python package version has the form `MAJOR.MINOR.PATCH`; a package `0.Y.Z`
 release can still read and emit schema `1.0`. Before 1.0.0, a fix may need a new
-`0.Y.Z` release rather than a patch to an older one (see `SECURITY.md`).
+`0.Y.Z` release rather than a patch to an older one; 1.x security fixes follow `SECURITY.md`.
 `__version__` is checked against the project metadata by a test, and the release
 workflow checks that the tag equals `v` plus the metadata version; see
 [Releasing](../releasing.md).
