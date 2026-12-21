@@ -48,6 +48,8 @@ workflow checks that the tag equals `v` plus the metadata version; see
 Rulesets carry their own versions, checked separately during resolution.
 The IF-003 report also carries its own `version` value; it is not covered by this record.
 
+The [1.x interface stability declaration](../design.md#interface-stability-1x) extends this decision to the public contracts, pinned by [golden tests](../../tests/test_interface_stability.py).
+
 ## Consequences
 
 ### Good
@@ -64,6 +66,7 @@ The IF-003 report also carries its own `version` value; it is not covered by thi
 
 ## Links
 
+- [1.x interface stability](../design.md#interface-stability-1x) and [contract golden tests](../../tests/test_interface_stability.py).
 - [IF-001 and IF-002 contracts](../design.md).
 - [Configuration version checks](../../src/pipeline_init/config/project.py).
 - [Project JSON Schema](../../src/pipeline_init/schemas/project.schema.json).

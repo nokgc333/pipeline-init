@@ -510,6 +510,38 @@ Perforce trigger line. Emergency bypass policy belongs to the team.
 Tests use a temporary Git repository and Python fake commands emitting real marshal output.
 Real Perforce and DCC acceptance remain the user's responsibility; no real server was tested.
 
+### Interface stability (1.x)
+
+- Effective from package 1.0.0, IF-001 through IF-005 and the public Python reader API
+  are frozen for the entire 1.x line. Releases in 0.x may still change these contracts.
+
+| Contract | Frozen surface |
+| --- | --- |
+| IF-001 | Documented project TOML fields: `pipeline.schema_version` (currently `"1.0"`), `project.name`, `ruleset`, `ruleset_version`, optional `ruleset_file`, `dcc.<name>.enabled` and settings, and `tool.<name>` tables. The packaged schema accepts major 1 with any supported numeric minor, rather than requiring the literal `"1.0"`. |
+| IF-002 | JSON envelope keys `schema_version`, `command`, `exit_code`, `result`, `error`; error detail keys `source`, `location`, `reason`; and the exit-code table above. Existing codes and their meanings never change; no new exit codes in 1.x. |
+| IF-003 | Report `format = "pipeline-report"`, `version` (currently `"1.0"`), top-level and finding field names shown above, and rule IDs `PI-N001`, `PI-P001`, `PI-C001`, `PI-L001`, `PI-K001`, `PI-X001`, `PI-X002`, `PI-B001`. Only the first five are exception/baseline targets; the other three report exception-review and stale-baseline diagnostics. |
+| IF-004 | Entry-point group `pipeline_init.adapters`, zero-argument factory, and the `Adapter`, `AdapterContext`, `OutputFile`, `AdapterPlan` shapes defined in `registry.py`. |
+| IF-005 | Standard-input path lists: `check --stdin` for newline delimiters and `-z` for NUL delimiters. |
+| Python reader API | Exports in `pipeline_init.__all__`: `NameMismatchError`, `Project`, `__version__`, `load`. |
+
+- Minor releases may add optional fields, commands, options, rule IDs, and adapters.
+  Each addition to a versioned document bumps its minor `schema_version` or `version`
+  (`"1.1"`, etc.). Readers retain the major/minor rule: reject a different major,
+  accept a newer minor with a warning, and ignore unknown fields.
+  The project reader implements this rule; JSON envelope and report consumers must
+  implement it themselves, since this package supplies no readers for those documents.
+  Patch releases never change a contract.
+- Removing or renaming a field, command, option, rule ID, or exit code; changing a type
+  or meaning; making an optional field required; changing the entry-point group; or
+  changing exit-code meanings needs a major release.
+- Human-readable English or Japanese text (including finding messages), diagnostic
+  order on standard error, suggestion heuristics, message catalog keys, internal modules
+  (anything not in `pipeline_init.__all__`, except the explicitly frozen interfaces above),
+  performance numbers, and bundled ruleset contents are outside the contract.
+  Rulesets carry their own versions; see [Rulesets and schemas](#rulesets-and-schemas).
+- Deprecated items keep working with a documented warning for at least one minor
+  release before a major release may remove them.
+
 ## Safety principles
 
 - Never overwrite existing files; stop on conflicts and explain the affected paths.
