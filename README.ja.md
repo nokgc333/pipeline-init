@@ -56,6 +56,8 @@ assets/props/Tree_Model_v3.blend: PI-N001 File name does not match the template 
 1 errors
 ```
 
+![クイックスタートの端末記録: 初期化、修正候補付きの検査失敗、修正後の検査成功](docs/images/quickstart.svg)
+
 修正候補の名前で同じコマンドを実行すると、`No problems found` が表示され、終了コードは `0` になる。
 `init` が作成した設定は `sample-game/pipeline.toml`:
 

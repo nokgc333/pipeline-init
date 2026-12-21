@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="990" height="306" viewBox="0 0 990 306">
+<title>Quickstart terminal demo</title>
+<desc>Real CLI output showing project initialization, a failing naming check with a suggestion, and a passing check using the suggested name.</desc>
+<rect width="990" height="306" rx="12" fill="#161b22"/>
+<circle cx="24" cy="22" r="6" fill="#ff5f57"/>
+<circle cx="44" cy="22" r="6" fill="#febc2e"/>
+<circle cx="64" cy="22" r="6" fill="#28c840"/>
+<text xml:space="preserve" x="24" y="62" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="14" fill="#ffffff"><tspan x="24" dy="0" fill="#d1d5db"><tspan fill="#86a88a">$ </tspan>pipeline-init init sample-game --name sample-game --ruleset game-ue --dcc unreal</tspan><tspan x="24" dy="22" fill="#ffffff">created sample-game</tspan><tspan x="24" dy="22" fill="#ffffff">...</tspan><tspan x="24" dy="22" fill="#ffffff">created sample-game/pipeline.toml</tspan><tspan x="24" dy="22" fill="#d1d5db"><tspan fill="#86a88a">$ </tspan>cd sample-game</tspan><tspan x="24" dy="22" fill="#d1d5db"><tspan fill="#86a88a">$ </tspan>pipeline-init check assets/props/Tree_Model_v3.blend</tspan><tspan x="24" dy="22" fill="#f09999">assets/props/Tree_Model_v3.blend: PI-N001 File name does not match the template {asset}_{task}_v{version}.{ext}</tspan><tspan x="24" dy="22" fill="#e9bd75">  suggestion: assets/props/tree_model_v003.blend</tspan><tspan x="24" dy="22" fill="#ffffff">1 errors</tspan><tspan x="24" dy="22" fill="#d1d5db"><tspan fill="#86a88a">$ </tspan>pipeline-init check assets/props/tree_model_v003.blend</tspan><tspan x="24" dy="22" fill="#9aca9c">No problems found</tspan></text>
+</svg>
