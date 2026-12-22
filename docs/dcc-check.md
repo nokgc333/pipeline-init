@@ -149,7 +149,9 @@ See Epic's [Python scripting documentation][unreal-python].
 ## Adapter output check
 
 **Partly done.** Step 1 (Houdini) was verified headlessly with `hython` 22.0.508 on 2026-12-20, see the result below.
-Steps 2 and 3 and a Houdini GUI session must still be run by the author in the real DCCs.
+Step 3 (Blender generated output) was checked in Blender 4.5.3 LTS background mode on 2026-12-22.
+Step 2 (Unreal output), Houdini 20.5, and a Houdini GUI session remain pending;
+a real Blender add-on or tool consuming the JSON remains unverified.
 Standalone JSON validation does not establish DCC behavior. Use a fresh scratch directory
 and the CLI environment containing the implementation under test:
 
@@ -158,7 +160,8 @@ pipeline-init init adapter-demo --name adapter-demo --ruleset game-ue --dcc houd
 ```
 
 1. Houdini: set `HOUDINI_PACKAGE_DIR` to the absolute path of `adapter-demo/houdini/packages`
-   in the shell used to launch a fresh Houdini session. In its Python console run
+   in the real process environment used to launch a fresh Houdini session; `houdini.env` does not work.
+   See the Steam edition limitations below. In its Python console run
    `print(hou.getenv("JOB"))` and `print(hou.getenv("PIPELINE_INIT_PROJECT"))`.
    Confirm both resolve to the generated project root. Move the whole project, update
    `HOUDINI_PACKAGE_DIR`, restart, and repeat to check relocation.
@@ -166,10 +169,11 @@ pipeline-init init adapter-demo --name adapter-demo --ruleset game-ue --dcc houd
    With `ue-import-validator` available, configure it to read this JSON and confirm content_root,
    content_folders, and prefixes match its input. This JSON alone is not an Editor configuration
    and `pipeline-init check` does not enforce its prefixes.
-3. Blender: inspect `blender/pipeline-init.json`, `blender/libraries/`, and `blender/textures/`.
-   In a tool or add-on that reads these defaults, resolve both paths relative to the project root
-   and confirm relative_paths is true. Confirm there is no generated startup script;
-   merely creating this JSON does not change Blender's preferences or execute anything.
+3. Blender: **generated output checked (2026-12-22)**. Inspect `blender/pipeline-init.json`,
+   `blender/libraries/`, and `blender/textures/`; resolve both paths relative to the project root
+   and confirm relative_paths is true. Confirm there is no generated startup script.
+   A real tool or add-on reading these defaults remains **unverified**; none is shipped.
+   This JSON alone does not configure Blender or change its preferences.
 
 Houdini result (2026-12-20, Houdini Indie Steam Edition 22.0.508 `hython`, Python 3.13.17, checkout of `main` at 59d45f2):
 with `HOUDINI_PACKAGE_DIR` set to the project's `houdini/packages`, `hou.getenv("JOB")` and
@@ -178,8 +182,28 @@ After moving the project and updating `HOUDINI_PACKAGE_DIR` they returned the ne
 `HOUDINI_PACKAGE_DIR`, `JOB` was the current directory and `PIPELINE_INIT_PROJECT` was `None`.
 This was a headless run, not a GUI session, and not Houdini 20.5.
 
+Houdini GUI attempt (2026-12-22, macOS 26.3 arm64, Houdini 22.0.508 Steam Indie edition):
+`HOUDINI_PACKAGE_DIR` must be in the real process environment. With it set in `houdini.env`,
+`hython` saw the variable but did not load the package: `PIPELINE_INIT_PROJECT` stayed `None`
+and `JOB` stayed the current directory. The Steam edition re-launches through Steam;
+terminal exports before running its executable did not reach the GUI process (`JOB` was the
+Houdini install folder, `PIPELINE_INIT_PROJECT` was `None`). The Steam launch option
+`HOUDINI_PACKAGE_DIR=<path> %command%` failed with "OS Error 260", also without quotes.
+GUI acceptance and Houdini 20.5 remain pending; only the headless result above stands for the package.
+
+Blender result (2026-12-22, macOS 26.3 arm64, Blender 4.5.3 LTS, Python 3.11.11):
+using the published 1.0.0 wheel downloaded from PyPI, `blender --background --python <script>`
+ran `python -m pipeline_init init --name adapter-demo --ruleset game-ue --dcc houdini --dcc unreal --dcc blender <dir>`.
+It exited 0 and wrote exactly `pipeline.toml`, `Config/pipeline-init-unreal.json`,
+`blender/pipeline-init.json`, and `houdini/packages/pipeline_init.json`.
+Blender JSON had `relative_paths: true` and folders `libraries=blender/libraries`,
+`textures=blender/textures`; both resolved under the project root and existed as folders.
+No `.py` file (startup script) was generated, and Blender's `use_relative_paths` preference
+was unchanged. No real add-on or tool consuming the JSON was verified; none is shipped,
+and the JSON alone does not configure Blender. This does not establish Unreal output acceptance.
+
 Record the DCC build, Python version, command, date, observed values, and downstream tool
-version where used. Return the observations for review; only the smoke results in the table below and the Houdini result above are claimed.
+version where used. Return the observations for review; only the recorded observations here are claimed.
 
 ## Evidence to return
 
@@ -199,7 +223,8 @@ Inside a DCC, use the JSON as the result because the host may handle process sta
 The console invocation above only prints; it does not raise SystemExit.
 
 The smoke script has passed in Blender 4.5.3 and in Houdini 22.0.508 (both headless). Houdini 20.5
-was not run, and the adapter output checks for Blender and Unreal Engine are still pending. Unreal Engine is
+was not run, and Houdini GUI and Unreal adapter output remain pending. Blender generated output was checked
+as recorded above; downstream consumption remains unverified. Unreal Engine is
 deferred; its row stays pending until a payload is returned and reviewed as FR-003 evidence.
 
 | DCC | Version | Python | ok | load_ms | Date |
@@ -207,6 +232,46 @@ deferred; its row stays pending until a payload is returned and reviewed as FR-0
 | Houdini | 22.0.508 (Indie Steam Edition, `hython`, the 1.0.0 wheel built from the release branch; 20.5 not run) | 3.13.17 | true | 0.53 | 2026-12-22 |
 | Unreal Engine | 5.4+; deferred (5.1 ships Python 3.9.7, below the supported range) | Pending | Pending | Pending | Pending |
 | Blender | 4.5.3 (`--background`, the 1.0.0 wheel built from the release branch) | 3.11.11 | true | 0.56 | 2026-12-22 |
+| Blender | 4.5.3 LTS (`--background`, published 1.0.0 wheel downloaded from PyPI) | 3.11.11 | true | 0.55 | 2026-12-22 |
+
+The published-wheel Blender smoke run used `PIPELINE_INIT_SRC=<wheel>` on macOS 26.3 arm64:
+`ok` and every check were true, `error` was null, `load_ms` was 0.55 (< 50), and `module_file` was inside the wheel.
+
+## Perforce check
+
+Recorded by the maintainer on 2026-12-22, macOS 26.3 arm64, against
+`P4D/MACOSX12ARM64/2026.2/3151160`: one throwaway local server at `127.0.0.1`, started for this
+check only. Used the published 1.0.0 wheel's CLI and
+`examples/perforce/submit_trigger.py` from `main` d674da8, with
+`change-submit //depot/game/...` and `--depot-root //depot/game/`.
+`p4 -G describe -s <pending changelist>` worked from the real `change-submit` trigger.
+
+| Check | Observed result |
+| --- | --- |
+| Valid name | Submitted |
+| Template mismatch (PI-N001) | Rejected; Perforce showed `'pipeline-init' validation failed: <output>` with checker output |
+| Name containing a space (PI-C001) | Rejected |
+| One valid and one invalid file | Whole change rejected |
+| Only deletes a previously submitted invalid name | Allowed |
+| File under `//depot/game2/` | Not checked: trigger path did not match |
+| Nonexistent `--pipeline-init` command | Rejected with one `pipeline-init trigger:` line |
+| Remove trigger line (NFR-001 recovery) | Invalid name could submit again |
+
+Trigger-table correction: an argument value containing spaces could not be passed. Single quotes
+were retained while Perforce split on spaces (the script saw `'/path/p4`, `-p`, and further words,
+then failed with unrecognized arguments). Backslash-escaped double quotes made the triggers form
+fail with "Wrong number of words for field 'Triggers'". Use executable wrapper paths without
+spaces for `--p4` and `--pipeline-init`; wrappers can run `p4 -p <port> -u <user> "$@"` or
+`uvx pipeline-init@1.0.0 "$@"`. The script's POSIX `shlex` splitting remains unchanged and tested:
+command strings work when invoked by hand or from a wrapper, not as space-containing values in
+the trigger table. `%serverport%` expansion was not separately verified; the wrapper hard-coded the port.
+
+Authentication correction: when server security requires authentication, the trigger's `p4`
+needs a valid login ticket. Use a dedicated service user and make its ticket available in the
+trigger environment; this test inherited the ticket file via `P4TICKETS` from `p4d`.
+
+Not verified: production servers, LDAP/SSO or other authentication methods, other server versions,
+Windows servers, case-insensitive servers, non-ASCII filenames, and very large changes.
 
 [houdini-cli]: https://www.sidefx.com/docs/houdini/hom/commandline
 [blender-cli]:

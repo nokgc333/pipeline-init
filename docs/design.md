@@ -6,7 +6,7 @@ and IF-002 JSON results and exit codes for `init`, `check`, `bump`, `doctor`, an
 Real-machine acceptance remains incomplete; see [DCC checks](dcc-check.md) and
 [Known gaps](traceability.md#known-gaps) for the verified scope and pending checks.
 IF-004 discovery, initialization, and the Houdini, Unreal Engine, and Blender adapters are implemented.
-FR-012 version-control examples and IF-005 input are implemented; real Perforce checks are pending.
+FR-012 version-control examples and IF-005 input are implemented; Perforce was checked once on a local Helix Core 2026.2 server. Other setups remain unverified.
 IF-003 report output and IF-005 standard-input path lists are implemented.
 FR-013 command messages and configuration error reasons support English and Japanese.
 The public Python API and bundled rulesets are available; see the [README](../README.md).
@@ -434,7 +434,9 @@ Unreal and Blender include `format` and `version = "1.0"`; Houdini uses its nati
 - Houdini creates `houdini/packages/pipeline_init.json` under `houdini/packages/`.
   Its `enable` flag is true; `env` sets `JOB` and `PIPELINE_INIT_PROJECT` to
   `$HOUDINI_PACKAGE_PATH/../..`.
-  Point `HOUDINI_PACKAGE_DIR` at the package folder before launching Houdini.
+  Point `HOUDINI_PACKAGE_DIR` at the package folder in the real process environment before launching Houdini;
+  setting it in `houdini.env` does not load the package. The Steam GUI did not inherit terminal exports,
+  and the tested Steam launch option failed; GUI acceptance remains pending.
   The design relies on Houdini setting `HOUDINI_PACKAGE_PATH` to the scanned package folder
   (observed with Houdini 22.0.508's `hython`).
   Rule defaults specify `project_variable = "JOB"`.
@@ -450,8 +452,11 @@ Unreal and Blender include `format` and `version = "1.0"`; Houdini uses its nati
   defaults; no startup script is generated and nothing executes in Blender.
 
 The Houdini package was checked with Houdini 22.0.508's `hython` (`JOB` and `PIPELINE_INIT_PROJECT` resolve to the
-project root, also after moving the project and updating `HOUDINI_PACKAGE_DIR`). The other generated files, Houdini 20.5 and a Houdini GUI session
-remain unverified in real DCCs; the author's manual checks are pending.
+project root, also after moving the project and updating `HOUDINI_PACKAGE_DIR`).
+On 2026-12-22, Blender 4.5.3 LTS background mode with the published 1.0.0 wheel from PyPI
+confirmed the generated files, relative folder paths, no startup script, and unchanged `use_relative_paths`;
+no real add-on or tool consuming the JSON was verified or is shipped. The JSON alone does not configure Blender.
+Unreal output, Houdini 20.5, and a Houdini GUI session remain pending; see [recorded results](dcc-check.md).
 The smoke report's `adapters` check plans all three via the public registry and parses JSON
 in memory and compares each planned file with the file written by its `init_project` call
 in the temporary project. That call writes the files; the temporary project is removed afterwards.
@@ -504,14 +509,25 @@ with no root match block as a misconfigured root. Other results block with 1.
 Describe error data is flattened and truncated to 200 characters; failed p4 calls include
 the first stderr line when present. `--timeout` is a finite positive float, default 60 seconds,
 applied to both subprocess calls; timeouts block. The checker inherits `os.environ` with
-`PYTHONUTF8=1` for UTF-8 stdin. Connection options can be passed via
-`--p4 "p4 -p %serverport% -u svc_pipeline"`; the trigger-table variable example is unverified
-on a real server.
+`PYTHONUTF8=1` for UTF-8 stdin. POSIX shlex command strings such as
+`--p4 "p4 -p <port> -u svc_pipeline"` and `--pipeline-init "uvx pipeline-init@1.0.0"`
+work when invoked by hand or from a wrapper. A trigger-table entry cannot carry an argument value
+containing spaces; single quotes and backslash-escaped double quotes failed on the tested server.
+Use executable wrapper paths without spaces for `--p4` and `--pipeline-init` in the table;
+wrappers can run `p4 -p <port> -u svc_pipeline "$@"` or `uvx pipeline-init@1.0.0 "$@"`.
+`%serverport%` expansion was not separately verified; the tested wrapper hard-coded the port.
+When authentication is required, use a dedicated service user and make its valid login ticket
+available to the trigger environment (the test inherited `P4TICKETS` from `p4d`).
 Argparse retains its normal help and usage exits.
 NFR-001 recovery removes the hook configuration/uninstalls pre-commit, or removes the
 Perforce trigger line. Emergency bypass policy belongs to the team.
 Tests use a temporary Git repository and Python fake commands emitting real marshal output.
-Real Perforce and DCC acceptance remain the user's responsibility; no real server was tested.
+On 2026-12-22, the published 1.0.0 wheel and trigger from `main` d674da8 were checked once on
+a throwaway local Helix Core 2026.2 server on macOS arm64: valid/invalid and mixed submissions,
+delete-only changes, trigger-path exclusion, missing-command rejection, and trigger-removal recovery.
+`p4 -G describe -s` worked for a pending change in `change-submit`; see [Perforce check](dcc-check.md#perforce-check).
+Production, LDAP/SSO, other versions, Windows, case-insensitive servers, non-ASCII names,
+and very large changes remain unverified. Automated Perforce tests still use fake p4 commands.
 
 ### Interface stability (1.x)
 
@@ -645,7 +661,8 @@ exists since #60. No path-safety bypass was found. This was a one-off run, not p
   baselines, `bump`, three DCC adapters, then `doctor` and `schema` diagnostics.
 - v1.0 (1.0.0, target 2026-12-28): version-control integration examples and English and Japanese
   messages are implemented. Exit criteria are met except for the real-machine acceptance checks
-  listed in [DCC checks](dcc-check.md) and [Known gaps](traceability.md#known-gaps), including real Perforce.
+  listed in [DCC checks](dcc-check.md) and [Known gaps](traceability.md#known-gaps). Perforce was checked
+  once on a local Helix Core 2026.2 server; other setups remain unverified.
   Completed criteria: [bilingual](../README.md) [READMEs](../README.ja.md),
   [design records (ADRs)](adr/README.md), [security guidance](../SECURITY.md),
   demos in the READMEs and [quickstart image](images/quickstart.svg), and

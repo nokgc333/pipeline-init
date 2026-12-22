@@ -14,10 +14,12 @@ Houdini・Unreal Engine・Blenderのアダプター、共通設定の読み込�
 IF-001〜IF-005と公開Python APIは、[Interface stability (1.x)](docs/design.md)で定めた範囲で1.xを通じて凍結する。
 
 スモークスクリプトはBlender 4.5.3とHoudini 22.0.508でヘッドレス実行に成功した。
-Houdini 20.5とHoudiniのGUIセッション、Unreal Engine 5.4+、Blender・Unreal内でのアダプター出力、
-実Perforceは未検証。Perforceのテストには偽の `p4` を使っている。
+Blenderのアダプター出力はPyPI公開済みの1.0.0 wheelで確認済み。出力を読むツールは未検証。
+PerforceはローカルのHelix Core 2026.2サーバーで1回確認済み。他の構成は未検証。
+Houdini 20.5とHoudiniのGUIセッション、Unreal Engine 5.4+、Unrealのアダプター出力は確認待ち。
+Perforceの自動テストには偽の `p4` を使っている。
 Unreal Engine 5.1に同梱されるPython 3.9.7はサポート範囲を下回る。
-検証したチェックアウトと範囲は[DCC検証記録](docs/dcc-check.md)、残る検証上の制約は
+検証したチェックアウト・wheelと範囲は[DCC検証記録](docs/dcc-check.md)、残る検証上の制約は
 [Known gaps](docs/traceability.md#known-gaps)を参照。
 
 実装済み:
@@ -254,12 +256,16 @@ depot パスの `%40`・`%23`・`%2A`・`%25` だけを1回復号してから照
 名前に改行があっても1件として保持する。NUL は depot のファイル名に含められない。
 
 `--p4` の既定値は `p4`、`--pipeline-init` は `pipeline-init`。
-両方とも Windows を含め POSIX 形式の `shlex` で分割するので、空白のある実行パスは
-その形式で引用する。後者には例えば
-`uvx pipeline-init@1.0.0` を指定できる。
-シェルを使わず引数リストで起動する。
-接続引数は `--p4 "p4 -p %serverport% -u svc_pipeline"` のように渡せる。
-`%serverport%` はトリガーテーブルの変数。この例は実サーバーでは未検証。
+両方とも Windows を含め POSIX 形式の `shlex` で分割し、シェルを使わず引数リストで起動する。
+手動実行やラッパー内では `--p4 "p4 -p <port> -u svc_pipeline"` や
+`--pipeline-init "uvx pipeline-init@1.0.0"` のようなコマンド文字列を指定できる。
+トリガーテーブルでは空白を含む引数値を渡せない。検証したサーバーでは単一引用符も、
+バックスラッシュでエスケープした二重引用符も失敗した。テーブルの `--p4`・`--pipeline-init` には、
+空白のない実行可能なラッパーのパスを指定する。ラッパー内で
+`p4 -p <port> -u svc_pipeline "$@"` や `uvx pipeline-init@1.0.0 "$@"` を実行する。
+`%serverport%` の展開自体は未検証。検証したラッパーはポートを固定した。
+サーバーのセキュリティ設定で認証が必要な場合は、専用サービスユーザーを使い、有効な
+ログインチケットをトリガーの環境で参照できるようにする（検証では `p4d` から `P4TICKETS` を継承）。
 `--timeout SECONDS` は各子プロセスに適用する正の有限秒数で、既定値は `60`。
 タイムアウト時は送信を拒否する。検査側は環境変数を継承し、`PYTHONUTF8=1` を設定する。
 ファイルなし・無視する操作だけ・検査の終了 `0` は送信を許可する。
@@ -273,7 +279,12 @@ NFR-001 の緊急復旧では、管理者が CLI 修復までトリガー行を�
 
 テストは `python -B` で偽 p4 を起動し、実際の `marshal.dumps` 出力を使う。
 depot ファイルのない一時プロジェクトで実 CLI も起動する。
-**実 Perforce サーバーでは未検証**。実 Perforce・DCC での確認は本人が行う。
+2026-12-22、PyPI公開済みの1.0.0 wheelと `main` d674da8のトリガーを使い、
+macOS arm64上の使い捨てローカルHelix Core 2026.2サーバーで1回確認した。
+正常な送信、命名違反の拒否、正常・不正ファイルの混在、削除のみの変更、トリガーパスの対象外、
+コマンド不在時の拒否、トリガー削除による復旧を確認済み。[Perforce検証記録](docs/dcc-check.md#perforce-check)を参照。
+本番環境、LDAP/SSO、他のサーバーバージョン、Windows、大文字・小文字を区別しないサーバー、
+非ASCII名、非常に大きな変更は未検証。
 
 ## 例外
 
@@ -478,8 +489,13 @@ exclude = ["Config/**", "houdini/**", "blender/**", "Content/**"]
 ```
 
 Houdini のパッケージは Houdini 22.0.508 の `hython` で確認済み。`JOB` と `PIPELINE_INIT_PROJECT` は
-プロジェクトの根を指し、プロジェクトを移動して `HOUDINI_PACKAGE_DIR` を直せば、追従する。Unreal Engine と Blender の出力、Houdini 20.5、
-Houdini の GUI は **実際のDCC内では未検証**。作者による確認待ち。
+プロジェクトの根を指し、プロジェクトを移動して `HOUDINI_PACKAGE_DIR` を直せば、追従する。
+変数は実プロセスの環境に必要。`houdini.env` に設定してもパッケージは読み込まれない。
+Steam版GUIは、端末の環境変数が届かず、試したSteam起動オプションも失敗したため確認待ち。
+Blender 4.5.3 LTSのバックグラウンド実行では、PyPI公開済みの1.0.0 wheelで生成ファイル、
+相対フォルダパス、起動スクリプトがないこと、`use_relative_paths` が変わらないことを確認した。
+JSONを読む実際のアドオン・ツールは未検証で、同梱もしていない。JSON単体ではBlenderを設定しない。
+Unreal Engineの出力、Houdini 20.5、HoudiniのGUIは **未検証**。
 [アダプター出力の手動確認](docs/dcc-check.md#adapter-output-check)を参照。
 
 `init` は既存の出力先を拒否し、`--dry-run` は同じ順序の作成予定を表示する。

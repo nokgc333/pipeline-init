@@ -15,10 +15,12 @@ IF-001 through IF-005 and the public Python API are frozen for 1.x within the sc
 [Interface stability (1.x)](docs/design.md).
 
 The smoke script passed headlessly in Blender 4.5.3 and Houdini 22.0.508.
-Houdini 20.5 and a Houdini GUI session, Unreal Engine 5.4+, adapter output inside Blender and Unreal,
-and real Perforce remain unverified; Perforce tests use a fake `p4`.
+Blender adapter output was checked using the published 1.0.0 wheel from PyPI; downstream tools remain unverified.
+Perforce was checked once on a local Helix Core 2026.2 server; other setups remain unverified.
+Houdini 20.5 and a Houdini GUI session, Unreal Engine 5.4+, and Unreal adapter output remain pending.
+Automated Perforce tests use a fake `p4`.
 Unreal Engine 5.1 ships Python 3.9.7, below the supported range.
-See the [DCC acceptance records](docs/dcc-check.md) for the tested checkouts and scope,
+See the [DCC acceptance records](docs/dcc-check.md) for the tested checkouts, wheels, and scope,
 and [Known gaps](docs/traceability.md#known-gaps) for remaining verification limits.
 
 Implemented:
@@ -258,12 +260,16 @@ It strips that prefix and sends `/`-separated relative paths with NUL delimiters
 Embedded newlines remain part of one name; NUL cannot occur in depot filenames.
 
 `--p4` defaults to `p4`; `--pipeline-init` defaults to `pipeline-init`.
-Both accept command strings split using POSIX `shlex` quoting, including on Windows;
-quote executable paths with spaces accordingly. For example, the latter accepts
-`uvx pipeline-init@1.0.0`.
-Commands run as argument lists without a shell. Connection arguments can be passed through
-`--p4 "p4 -p %serverport% -u svc_pipeline"`; `%serverport%` is a trigger-table variable.
-This is an example and has not been verified on a real server.
+Both accept command strings split using POSIX `shlex` quoting, including on Windows,
+and run as argument lists without a shell. When invoked by hand or from a wrapper, they accept
+command strings such as `--p4 "p4 -p <port> -u svc_pipeline"` or `--pipeline-init "uvx pipeline-init@1.0.0"`.
+A trigger-table entry cannot carry an argument value containing spaces: single quotes and
+backslash-escaped double quotes failed on the tested server. In the trigger table, point
+`--p4` and `--pipeline-init` at executable wrapper paths without spaces. A wrapper can run
+`p4 -p <port> -u svc_pipeline "$@"` or `uvx pipeline-init@1.0.0 "$@"`.
+`%serverport%` expansion was not separately verified; the tested wrapper hard-coded the port.
+When server security requires authentication, use a dedicated service user and make its valid
+login ticket available to the trigger environment (the test inherited `P4TICKETS` from `p4d`).
 `--timeout SECONDS` accepts a positive finite number (default `60`) for each subprocess.
 Timeouts block submission. The checker inherits the environment with `PYTHONUTF8=1`.
 An empty change, only ignored actions, or checker exit `0` allows submission.
@@ -277,8 +283,12 @@ For NFR-001 emergency recovery, admins remove the trigger line until the CLI is 
 
 Tests invoke a fake p4 through `python -B`, producing real `marshal.dumps` output,
 and run the actual CLI against a temporary project with no depot files.
-This was **not tested against a real Perforce server**. Real Perforce and DCC acceptance
-checks remain with the user.
+On 2026-12-22, the published 1.0.0 wheel and trigger from `main` d674da8 were checked once
+against a throwaway local Helix Core 2026.2 server on macOS arm64. Valid submissions, naming
+rejections, mixed changes, delete-only changes, trigger-path exclusion, missing-command rejection,
+and recovery by removing the trigger were checked; see [Perforce check](docs/dcc-check.md#perforce-check).
+Production, LDAP/SSO, other server versions, Windows, case-insensitive servers, non-ASCII names,
+and very large changes remain unverified.
 
 ## Exceptions
 
@@ -482,8 +492,13 @@ exclude = ["Config/**", "houdini/**", "blender/**", "Content/**"]
 ```
 
 The Houdini package was checked with Houdini 22.0.508's `hython`: `JOB` and `PIPELINE_INIT_PROJECT` resolve to
-the project root, also after the project is moved and `HOUDINI_PACKAGE_DIR` is updated. The Unreal Engine and Blender outputs, Houdini 20.5, and a
-Houdini GUI session are **not yet verified inside the real DCCs**; the author's checks are pending.
+the project root, also after the project is moved and `HOUDINI_PACKAGE_DIR` is updated.
+The variable must be in the real process environment; setting it in `houdini.env` does not load the package.
+The Steam edition GUI remains pending because terminal exports did not reach it and the tested Steam launch option failed.
+Blender 4.5.3 LTS background mode was checked with the published 1.0.0 wheel from PyPI:
+generated files, relative folder paths, no startup script, and unchanged `use_relative_paths`.
+No real add-on or tool consuming the Blender JSON was verified; none is shipped, and the JSON alone does not configure Blender.
+Unreal Engine output, Houdini 20.5, and a Houdini GUI session remain **unverified**.
 See [the manual adapter output check](docs/dcc-check.md#adapter-output-check).
 
 `init` refuses existing output paths. `--dry-run` previews the same ordered writes.
