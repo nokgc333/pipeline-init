@@ -257,18 +257,23 @@ check only. Used the published 1.0.0 wheel's CLI and
 | Nonexistent `--pipeline-init` command | Rejected with one `pipeline-init trigger:` line |
 | Remove trigger line (NFR-001 recovery) | Invalid name could submit again |
 
-Trigger-table correction: an argument value containing spaces could not be passed. Single quotes
-were retained while Perforce split on spaces (the script saw `'/path/p4`, `-p`, and further words,
-then failed with unrecognized arguments). Backslash-escaped double quotes made the triggers form
-fail with "Wrong number of words for field 'Triggers'". Use executable wrapper paths without
-spaces for `--p4` and `--pipeline-init`; wrappers can run `p4 -p <port> -u <user> "$@"` or
-`uvx pipeline-init@1.0.0 "$@"`. The script's POSIX `shlex` splitting remains unchanged and tested:
-command strings work when invoked by hand or from a wrapper, not as space-containing values in
-the trigger table. `%serverport%` expansion was not separately verified; the wrapper hard-coded the port.
+Trigger-table correction: an argument value containing spaces could not be passed with the two
+quoting forms tried. In an earlier run of the same setup, single quotes were retained while Perforce
+split on spaces (the script saw `'/path/p4`, `-p`, and further words, then failed with unrecognized
+arguments); that run is not in the recorded log. Backslash-escaped double quotes made the triggers form
+fail with "Wrong number of words for field 'Triggers'" (recorded). Perforce's `%quote%` trigger variable
+was not tried. Workaround: executable wrapper paths without spaces for `--p4` and `--pipeline-init`
+(shebang, executable bit, absolute paths); the tested wrapper ran `p4 -p <port> -u <user> "$@"`.
+A `uvx pipeline-init@1.0.0 "$@"` wrapper was not tested under a server, and a cold start beyond
+`--timeout` blocks every submission. The script's POSIX `shlex` splitting is unchanged and unit-tested:
+command strings are not exercised on a server. `%serverport%` expansion was not separately verified;
+the wrapper hard-coded the port.
 
-Authentication correction: when server security requires authentication, the trigger's `p4`
-needs a valid login ticket. Use a dedicated service user and make its ticket available in the
-trigger environment; this test inherited the ticket file via `P4TICKETS` from `p4d`.
+Authentication: the test server ran at security level 1, and the user logged in once with a ticket file.
+The trigger's `p4` found it through `P4TICKETS` inherited from the `p4d` environment. Use a dedicated
+service user whose ticket stays valid (for example a group with an unlimited Timeout); expiry behavior
+and that advice were not tested. The trigger fails closed: when `p4` cannot authenticate, every
+submission under the trigger path is blocked until the ticket is renewed or the trigger line is removed.
 
 Not verified: production servers, LDAP/SSO or other authentication methods, other server versions,
 Windows servers, case-insensitive servers, non-ASCII filenames, and very large changes.

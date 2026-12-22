@@ -511,13 +511,16 @@ the first stderr line when present. `--timeout` is a finite positive float, defa
 applied to both subprocess calls; timeouts block. The checker inherits `os.environ` with
 `PYTHONUTF8=1` for UTF-8 stdin. POSIX shlex command strings such as
 `--p4 "p4 -p <port> -u svc_pipeline"` and `--pipeline-init "uvx pipeline-init@1.0.0"`
-work when invoked by hand or from a wrapper. A trigger-table entry cannot carry an argument value
-containing spaces; single quotes and backslash-escaped double quotes failed on the tested server.
-Use executable wrapper paths without spaces for `--p4` and `--pipeline-init` in the table;
-wrappers can run `p4 -p <port> -u svc_pipeline "$@"` or `uvx pipeline-init@1.0.0 "$@"`.
+work when invoked by hand or from a wrapper (unit-tested, not run on a server). A trigger-table entry could not carry an argument value
+containing spaces with the two quoting forms tried on the tested server (single quotes and
+backslash-escaped double quotes); `%quote%` was not tried. As a workaround, use executable wrapper
+paths without spaces for `--p4` and `--pipeline-init` (shebang, executable bit, absolute paths);
+a wrapper can run `p4 -p <port> -u svc_pipeline "$@"`. A `uvx pipeline-init@1.0.0 "$@"` wrapper was
+not tested under a server, and a cold start beyond `--timeout` blocks every submission.
 `%serverport%` expansion was not separately verified; the tested wrapper hard-coded the port.
-When authentication is required, use a dedicated service user and make its valid login ticket
-available to the trigger environment (the test inherited `P4TICKETS` from `p4d`).
+The test server required a login (security level 1); the trigger's `p4` found the ticket through
+`P4TICKETS` inherited from `p4d`. Use a dedicated service user whose ticket stays valid; expiry
+behavior and that advice were not tested. The trigger fails closed when `p4` cannot authenticate.
 Argparse retains its normal help and usage exits.
 NFR-001 recovery removes the hook configuration/uninstalls pre-commit, or removes the
 Perforce trigger line. Emergency bypass policy belongs to the team.

@@ -263,13 +263,19 @@ Embedded newlines remain part of one name; NUL cannot occur in depot filenames.
 Both accept command strings split using POSIX `shlex` quoting, including on Windows,
 and run as argument lists without a shell. When invoked by hand or from a wrapper, they accept
 command strings such as `--p4 "p4 -p <port> -u svc_pipeline"` or `--pipeline-init "uvx pipeline-init@1.0.0"`.
-A trigger-table entry cannot carry an argument value containing spaces: single quotes and
-backslash-escaped double quotes failed on the tested server. In the trigger table, point
-`--p4` and `--pipeline-init` at executable wrapper paths without spaces. A wrapper can run
-`p4 -p <port> -u svc_pipeline "$@"` or `uvx pipeline-init@1.0.0 "$@"`.
-`%serverport%` expansion was not separately verified; the tested wrapper hard-coded the port.
-When server security requires authentication, use a dedicated service user and make its valid
-login ticket available to the trigger environment (the test inherited `P4TICKETS` from `p4d`).
+A trigger-table entry could not carry an argument value containing spaces with the two quoting
+forms tried on the tested server (single quotes and backslash-escaped double quotes);
+Perforce's `%quote%` trigger variable was not tried. As a workaround, point `--p4` and
+`--pipeline-init` at executable wrapper paths without spaces (a shebang line, the executable bit,
+and absolute paths to `p4` or `uvx` are needed). A wrapper can run `p4 -p <port> -u svc_pipeline "$@"`.
+A wrapper running `uvx pipeline-init@1.0.0 "$@"` was **not tested** under a server, and a cold `uvx`
+start that exceeds `--timeout` blocks every submission; prefer an installed `pipeline-init` by
+absolute path. `%serverport%` expansion was not separately verified; the tested wrapper hard-coded the port.
+Authentication: the test server required a login (security level 1) and the trigger's `p4` found the
+ticket through `P4TICKETS` inherited from the `p4d` environment. Use a dedicated service user whose
+ticket stays valid (for example, a group with an unlimited Timeout); the expiry behavior and this
+advice were not tested. The trigger fails closed: if the ticket expires or becomes invalid, every
+submission under the trigger path is blocked until it is renewed or the trigger line is removed.
 `--timeout SECONDS` accepts a positive finite number (default `60`) for each subprocess.
 Timeouts block submission. The checker inherits the environment with `PYTHONUTF8=1`.
 An empty change, only ignored actions, or checker exit `0` allows submission.
