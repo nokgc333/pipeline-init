@@ -1,6 +1,6 @@
 [project]
 name = "pipeline-init"
-version = "1.0.0"
+version = "1.0.1"
 description = "Project scaffolding, naming-convention checks and safe version bumps for game pipelines (Unreal Engine, Houdini, Blender)."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -23,6 +23,9 @@ pipeline-init = "pipeline_init.cli:main"
 
 [project.urls]
 Repository = "https://github.com/nokgc333/pipeline-init"
+Homepage = "https://github.com/nokgc333/pipeline-init"
+Issues = "https://github.com/nokgc333/pipeline-init/issues"
+Changelog = "https://github.com/nokgc333/pipeline-init/releases"
 
 [build-system]
 requires = ["hatchling"]

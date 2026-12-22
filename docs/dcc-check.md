@@ -279,7 +279,5 @@ Not verified: production servers, LDAP/SSO or other authentication methods, othe
 Windows servers, case-insensitive servers, non-ASCII filenames, and very large changes.
 
 [houdini-cli]: https://www.sidefx.com/docs/houdini/hom/commandline
-[blender-cli]:
-  https://docs.blender.org/manual/en/4.2/advanced/command_line/arguments.html
-[unreal-python]:
-https://dev.epicgames.com/documentation/en-us/unreal-engine/scripting-the-unreal-editor-using-python
+[blender-cli]: https://docs.blender.org/manual/en/4.2/advanced/command_line/arguments.html
+[unreal-python]: https://dev.epicgames.com/documentation/en-us/unreal-engine/scripting-the-unreal-editor-using-python

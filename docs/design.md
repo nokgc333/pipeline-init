@@ -345,7 +345,7 @@ Windows display language through ctypes: `(langid & 0x3FF) == 0x11` selects Japa
 The regional format is not queried; any failure defaults to English.
 Other systems default to English without environment settings.
 Argparse help, usage, and its own diagnostics remain English. Argparse error text is unchanged
-except that control characters are now escaped; application-written usage reasons are translated.
+except that control characters are escaped; application-written usage reasons are translated.
 
 The current release translates command-owned text in check, doctor, init, bump, schema,
 and CLI diagnostics, including baseline and exception findings. Configuration, ruleset,
@@ -389,7 +389,7 @@ to identify versions that passed validation.
   "format": "pipeline-report",
   "version": "1.0",
   "tool": "pipeline-init",
-  "tool_version": "1.0.0",
+  "tool_version": "1.0.1",
   "project": "sample-game",
   "created_at": "2026-12-14T09:00:00Z",
   "summary": {"error": 1, "warning": 0, "baselined": 3},
@@ -492,7 +492,7 @@ passes the base ref through an environment variable, and pins actions to the CI 
 The changed-files step uses `shell: bash` for `-eo pipefail`; equivalent README commands
 start with `set -o pipefail` so failed diffs block the check.
 Unpinned installs track the latest release; for reproducibility, pin the version with
-`uvx pipeline-init@1.0.0`.
+`uvx pipeline-init@1.0.1`.
 Schedule and dispatch events run `--all`.
 
 The Perforce trigger reads all `p4 -G describe -s` marshal records, filters deleted actions
@@ -510,12 +510,12 @@ Describe error data is flattened and truncated to 200 characters; failed p4 call
 the first stderr line when present. `--timeout` is a finite positive float, default 60 seconds,
 applied to both subprocess calls; timeouts block. The checker inherits `os.environ` with
 `PYTHONUTF8=1` for UTF-8 stdin. POSIX shlex command strings such as
-`--p4 "p4 -p <port> -u svc_pipeline"` and `--pipeline-init "uvx pipeline-init@1.0.0"`
+`--p4 "p4 -p <port> -u svc_pipeline"` and `--pipeline-init "uvx pipeline-init@1.0.1"`
 work when invoked by hand or from a wrapper (unit-tested, not run on a server). A trigger-table entry could not carry an argument value
 containing spaces with the two quoting forms tried on the tested server (single quotes and
 backslash-escaped double quotes); `%quote%` was not tried. As a workaround, use executable wrapper
 paths without spaces for `--p4` and `--pipeline-init` (shebang, executable bit, absolute paths);
-a wrapper can run `p4 -p <port> -u svc_pipeline "$@"`. A `uvx pipeline-init@1.0.0 "$@"` wrapper was
+a wrapper can run `p4 -p <port> -u svc_pipeline "$@"`. A `uvx pipeline-init@1.0.1 "$@"` wrapper was
 not tested under a server, and a cold start beyond `--timeout` blocks every submission.
 `%serverport%` expansion was not separately verified; the tested wrapper hard-coded the port.
 The test server required a login (security level 1); the trigger's `p4` found the ticket through
@@ -631,7 +631,8 @@ Write core and reader tests before implementation: red, green, then refactor.
 Target approximately 70% unit tests, 10% property-based tests, and 20% CLI integration tests.
 Unit tests cover parsing, templates, versions, exceptions, baselines, and configuration validation.
 [Property-based tests](../tests/config/test_names_properties.py) check naming round trips and rejection of ambiguous token values.
-Tests for version bumps exceeding existing maxima remain planned.
+[Version-bump tests](../tests/test_bump.py) cover existing maxima, overflow policy,
+and results greater than every existing version.
 CLI and adapter integration tests use temporary directories and verify output, exit codes,
 and preservation of existing files.
 Quality targets are at least 90% line coverage and 80% branch coverage, strict mypy, ruff,
@@ -658,11 +659,11 @@ exists since #60. No path-safety bypass was found. This was a one-off run, not p
 
 ## Milestones
 
-- Alpha (0.1.0, target 2026-12-14): delivered the ruleset format, configuration reader,
+- Alpha (0.1.0, released 2026-12-19): delivered the ruleset format, configuration reader,
   JSON output and exit codes, then `init` and bundled `game-ue` and `generic` rulesets, in that order.
-- Beta (0.2.0, target 2026-12-21): delivered `check`, exclusions and reasoned exceptions,
+- Beta (0.2.0, released 2026-12-21): delivered `check`, exclusions and reasoned exceptions,
   baselines, `bump`, three DCC adapters, then `doctor` and `schema` diagnostics.
-- v1.0 (1.0.0, target 2026-12-28): version-control integration examples and English and Japanese
+- v1.0 (1.0.0, released 2026-12-22): version-control integration examples and English and Japanese
   messages are implemented. Exit criteria are met except for the real-machine acceptance checks
   listed in [DCC checks](dcc-check.md) and [Known gaps](traceability.md#known-gaps). Perforce was checked
   once on a local Helix Core 2026.2 server; other setups remain unverified.
@@ -670,6 +671,7 @@ exists since #60. No path-safety bypass was found. This was a one-off run, not p
   [design records (ADRs)](adr/README.md), [security guidance](../SECURITY.md),
   demos in the READMEs and [quickstart image](images/quickstart.svg), and
   frozen IF-001–IF-005 as defined in Interface stability (1.x) above.
+  Version 1.0.1 followed with documentation and packaging-metadata fixes.
 
 ## Architecture decisions
 

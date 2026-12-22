@@ -1,5 +1,5 @@
 # pipeline-init
-English | [日本語](README.ja.md)
+English | [日本語](https://github.com/nokgc333/pipeline-init/blob/main/README.ja.md)
 
 ![CI](https://github.com/nokgc333/pipeline-init/actions/workflows/ci.yml/badge.svg)
 
@@ -12,7 +12,7 @@ Project scaffolding, naming-convention checks and safe version bumps for game pi
 the Houdini, Unreal Engine, and Blender adapters, the shared configuration reader, JSON output,
 version-control integration examples, and English and Japanese command messages and configuration error reasons.
 IF-001 through IF-005 and the public Python API are frozen for 1.x within the scope defined in
-[Interface stability (1.x)](docs/design.md).
+[Interface stability (1.x)](https://github.com/nokgc333/pipeline-init/blob/main/docs/design.md#interface-stability-1x).
 
 The smoke script passed headlessly in Blender 4.5.3 and Houdini 22.0.508.
 Blender adapter output was checked using the published 1.0.0 wheel from PyPI; downstream tools remain unverified.
@@ -20,8 +20,8 @@ Perforce was checked once on a local Helix Core 2026.2 server; other setups rema
 Houdini 20.5 and a Houdini GUI session, Unreal Engine 5.4+, and Unreal adapter output remain pending.
 Automated Perforce tests use a fake `p4`.
 Unreal Engine 5.1 ships Python 3.9.7, below the supported range.
-See the [DCC acceptance records](docs/dcc-check.md) for the tested checkouts, wheels, and scope,
-and [Known gaps](docs/traceability.md#known-gaps) for remaining verification limits.
+See the [DCC acceptance records](https://github.com/nokgc333/pipeline-init/blob/main/docs/dcc-check.md) for the tested checkouts, wheels, and scope,
+and [Known gaps](https://github.com/nokgc333/pipeline-init/blob/main/docs/traceability.md#known-gaps) for remaining verification limits.
 
 Implemented:
 
@@ -107,12 +107,12 @@ Human command output supports English and Japanese. Examples outside this sectio
 - JSON output, reports (IF-002/IF-003), raw schemas, Python API values, and exception strings
   stay English. Paths, rule IDs, options, and command names are unchanged.
 - Argparse help, usage, and its own argument diagnostics stay English. Argparse error text
-  is unchanged except that control characters are now escaped. Application-written
+  is unchanged except that control characters are escaped. Application-written
   argument reasons are translated.
 - Configuration, ruleset, token, naming, template, baseline, and exception errors are
   translated, as are adapter and operation errors. Third-party details such as TOML/JSON
   parser messages, OS error strings, and adapter messages stay as supplied.
-  Python warnings stay English.
+  Python warnings stay English. `doctor` translates schema-minor warnings it captures.
 
 After the quickstart, inside `sample-game`, this command exits `0`:
 
@@ -179,12 +179,12 @@ git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -
 Install pre-commit 3.2.0 or newer separately and add this `.pre-commit-config.yaml` to your Git repository.
 The hook environment requires Python 3.11+; set `language_version: python3.11` on each hook
 in your configuration if needed.
-`v1.0.0` is the latest release at the time of writing; use the release tag you want to pin.
+`v1.0.1` is the latest release at the time of writing; use the release tag you want to pin.
 
 ```yaml
 repos:
   - repo: https://github.com/nokgc333/pipeline-init
-    rev: v1.0.0 # Use a released tag
+    rev: v1.0.1 # Use a released tag
     hooks:
       - id: pipeline-init-check
       - id: pipeline-init-check-all
@@ -209,7 +209,7 @@ or run `pre-commit uninstall`. Restore it after fixing the CLI.
 
 ### GitHub Actions
 
-Copy [the workflow example](examples/github-actions/pipeline-init.yml) into your project's
+Copy [the workflow example](https://github.com/nokgc333/pipeline-init/blob/main/examples/github-actions/pipeline-init.yml) into your project's
 `.github/workflows/`. It is inactive here and does not change this repository's CI.
 Run it from a Git root where the project configuration is discoverable upward.
 Checkout and setup-uv use the same pinned SHAs and version comments as our CI;
@@ -227,7 +227,7 @@ uvx pipeline-init check --all
 ```
 
 Unpinned installs track the latest release. For reproducibility, pin the version with
-`uvx pipeline-init@1.0.0`.
+`uvx pipeline-init@1.0.1`.
 The changed-files test uses a temporary Git repository and pipes the diff into
 `python -B -m pipeline_init check --stdin -z`: valid names exit `0`, invalid names exit `1`,
 and deleted invalid names are excluded. Remote installation and hosted Actions require
@@ -235,7 +235,7 @@ network access; the local equivalent tests do not verify those services.
 
 ### Perforce
 
-Copy [submit_trigger.py](examples/perforce/submit_trigger.py) to the server.
+Copy [submit_trigger.py](https://github.com/nokgc333/pipeline-init/blob/main/examples/perforce/submit_trigger.py) to the server.
 Install Python 3.11+ and the CLI there. Join the wrapped lines with spaces to make
 one triggers-table entry:
 
@@ -262,13 +262,13 @@ Embedded newlines remain part of one name; NUL cannot occur in depot filenames.
 `--p4` defaults to `p4`; `--pipeline-init` defaults to `pipeline-init`.
 Both accept command strings split using POSIX `shlex` quoting, including on Windows,
 and run as argument lists without a shell. When invoked by hand or from a wrapper, they accept
-command strings such as `--p4 "p4 -p <port> -u svc_pipeline"` or `--pipeline-init "uvx pipeline-init@1.0.0"`.
+command strings such as `--p4 "p4 -p <port> -u svc_pipeline"` or `--pipeline-init "uvx pipeline-init@1.0.1"`.
 A trigger-table entry could not carry an argument value containing spaces with the two quoting
 forms tried on the tested server (single quotes and backslash-escaped double quotes);
 Perforce's `%quote%` trigger variable was not tried. As a workaround, point `--p4` and
 `--pipeline-init` at executable wrapper paths without spaces (a shebang line, the executable bit,
 and absolute paths to `p4` or `uvx` are needed). A wrapper can run `p4 -p <port> -u svc_pipeline "$@"`.
-A wrapper running `uvx pipeline-init@1.0.0 "$@"` was **not tested** under a server, and a cold `uvx`
+A wrapper running `uvx pipeline-init@1.0.1 "$@"` was **not tested** under a server, and a cold `uvx`
 start that exceeds `--timeout` blocks every submission; prefer an installed `pipeline-init` by
 absolute path. `%serverport%` expansion was not separately verified; the tested wrapper hard-coded the port.
 Authentication: the test server required a login (security level 1) and the trigger's `p4` found the
@@ -292,7 +292,7 @@ and run the actual CLI against a temporary project with no depot files.
 On 2026-12-22, the published 1.0.0 wheel and trigger from `main` d674da8 were checked once
 against a throwaway local Helix Core 2026.2 server on macOS arm64. Valid submissions, naming
 rejections, mixed changes, delete-only changes, trigger-path exclusion, missing-command rejection,
-and recovery by removing the trigger were checked; see [Perforce check](docs/dcc-check.md#perforce-check).
+and recovery by removing the trigger were checked; see [Perforce check](https://github.com/nokgc333/pipeline-init/blob/main/docs/dcc-check.md#perforce-check).
 Production, LDAP/SSO, other server versions, Windows, case-insensitive servers, non-ASCII names,
 and very large changes remain unverified.
 
@@ -505,7 +505,7 @@ Blender 4.5.3 LTS background mode was checked with the published 1.0.0 wheel fro
 generated files, relative folder paths, no startup script, and unchanged `use_relative_paths`.
 No real add-on or tool consuming the Blender JSON was verified; none is shipped, and the JSON alone does not configure Blender.
 Unreal Engine output, Houdini 20.5, and a Houdini GUI session remain **unverified**.
-See [the manual adapter output check](docs/dcc-check.md#adapter-output-check).
+See [the manual adapter output check](https://github.com/nokgc333/pipeline-init/blob/main/docs/dcc-check.md#adapter-output-check).
 
 `init` refuses existing output paths. `--dry-run` previews the same ordered writes.
 `--add-missing` uses enabled DCCs in `pipeline.toml`, adds missing folders and adapter files,
@@ -586,15 +586,15 @@ Exit codes:
 - Naming and ruleset folder checks reject unsafe paths and Windows names. Planned new folders must resolve inside the project root.
 - Validated names and ruleset folder paths have UTF-8 limits of 255 bytes per segment and 4096 bytes per relative path.
 - Loaded configuration and rulesets are immutable, including nested DCC and tool settings.
-- To report a vulnerability, follow [SECURITY.md](SECURITY.md) (private reporting, not a public issue).
+- To report a vulnerability, follow [SECURITY.md](https://github.com/nokgc333/pipeline-init/blob/main/SECURITY.md) (private reporting, not a public issue).
 
 ## Design
 
-See [the design document](docs/design.md) for scope, architecture, implemented contracts, and planned interfaces.
+See [the design document](https://github.com/nokgc333/pipeline-init/blob/main/docs/design.md) for scope, architecture, and implemented contracts.
 
 ## Development
 
-See [DCC acceptance checks](docs/dcc-check.md) for manual bundled-Python verification.
+See [DCC acceptance checks](https://github.com/nokgc333/pipeline-init/blob/main/docs/dcc-check.md) for manual bundled-Python verification.
 
 Prerequisite: uv and Python 3.11 or newer. Run from the repository root.
 
@@ -604,9 +604,10 @@ uv run pytest -q
 uv run pytest --cov --cov-report=term-missing --cov-report=json
 uv run python scripts/coverage_gate.py coverage.json --lines 90 --branches 80
 uv run ruff check .
+uv run ruff format --check
 uv run mypy
 ```
 
 ## License
 
-[MIT](LICENSE) © 2026 Naoki Kaneko.
+[MIT](https://github.com/nokgc333/pipeline-init/blob/main/LICENSE) © 2026 Naoki Kaneko.

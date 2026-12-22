@@ -33,8 +33,7 @@ Publishing uses PyPI Trusted Publishing (no API token is stored). The workflow
    `pyproject.toml` version, builds the sdist and wheel with `uv build`, and publishes them after the
    `pypi` environment is approved.
 5. Check the published version: install it from PyPI in a clean directory and run `--version`,
-   `init`, `check` and `doctor`. (The README install text switched to `uvx pipeline-init` after the
-   first publish; later releases only need the pins from step 1.)
+   `init`, `check` and `doctor`.
 
 ## When something fails
 

@@ -11,7 +11,7 @@
 `init`・`check`・`bump`・`doctor`・`schema`、除外・例外・ベースライン、
 Houdini・Unreal Engine・Blenderのアダプター、共通設定の読み込み、JSON出力、
 バージョン管理連携の例、英語・日本語のコマンドメッセージと設定エラーの理由に対応する。
-IF-001〜IF-005と公開Python APIは、[Interface stability (1.x)](docs/design.md)で定めた範囲で1.xを通じて凍結する。
+IF-001〜IF-005と公開Python APIは、[Interface stability (1.x)](docs/design.md#interface-stability-1x)で定めた範囲で1.xを通じて凍結する。
 
 スモークスクリプトはBlender 4.5.3とHoudini 22.0.508でヘッドレス実行に成功した。
 Blenderのアダプター出力はPyPI公開済みの1.0.0 wheelで確認済み。出力を読むツールは未検証。
@@ -176,12 +176,12 @@ git diff --cached --name-only --diff-filter=d -z | pipeline-init check --stdin -
 pre-commit 3.2.0 以上を別途インストールし、Git リポジトリに `.pre-commit-config.yaml` を追加する。
 フック環境には Python 3.11 以上が必要。必要に応じて利用側の設定で、
 各フックに `language_version: python3.11` を指定する。
-`v1.0.0` は執筆時点の最新リリースである。固定したいリリースのタグを指定する。
+`v1.0.1` は執筆時点の最新リリースである。固定したいリリースのタグを指定する。
 
 ```yaml
 repos:
   - repo: https://github.com/nokgc333/pipeline-init
-    rev: v1.0.0 # Use a released tag
+    rev: v1.0.1 # Use a released tag
     hooks:
       - id: pipeline-init-check
       - id: pipeline-init-check-all
@@ -222,7 +222,7 @@ uvx pipeline-init check --all
 ```
 
 バージョンを指定しない場合は最新リリースを追従する。再現性のため、
-`uvx pipeline-init@1.0.0` でバージョンを固定する。
+`uvx pipeline-init@1.0.1` でバージョンを固定する。
 変更ファイルのテストは一時 Git リポジトリの diff を
 `python -B -m pipeline_init check --stdin -z` に渡す。
 正常名は `0`、違反名は `1` で終了し、削除済みの違反名は除外される。
@@ -258,12 +258,12 @@ depot パスの `%40`・`%23`・`%2A`・`%25` だけを1回復号してから照
 `--p4` の既定値は `p4`、`--pipeline-init` は `pipeline-init`。
 両方とも Windows を含め POSIX 形式の `shlex` で分割し、シェルを使わず引数リストで起動する。
 手動実行やラッパー内では `--p4 "p4 -p <port> -u svc_pipeline"` や
-`--pipeline-init "uvx pipeline-init@1.0.0"` のようなコマンド文字列を指定できる。
+`--pipeline-init "uvx pipeline-init@1.0.1"` のようなコマンド文字列を指定できる。
 検証したサーバーでは、試した 2 通りの書き方（単一引用符、バックスラッシュでエスケープした二重引用符）では、
 トリガーテーブルの引数値に空白を含められなかった。Perforce の `%quote%` トリガー変数は試していない。
 回避策として、`--p4` と `--pipeline-init` には、空白のない実行可能なラッパーのパスを指定する
 （shebang 行、実行権限、`p4` や `uvx` の絶対パスが必要）。ラッパー内で
-`p4 -p <port> -u svc_pipeline "$@"` を実行できる。`uvx pipeline-init@1.0.0 "$@"` を実行するラッパーは
+`p4 -p <port> -u svc_pipeline "$@"` を実行できる。`uvx pipeline-init@1.0.1 "$@"` を実行するラッパーは
 サーバー上では **未検証** で、初回の `uvx` が `--timeout` を超えると全ての送信が拒否される。
 インストール済みの `pipeline-init` を絶対パスで指定するほうがよい。`%serverport%` の展開自体は未検証で、
 検証したラッパーはポートを固定した。
@@ -587,7 +587,7 @@ True
 
 ## 設計
 
-対象範囲・構成・実装済みの契約・予定するインターフェースは[設計書](docs/design.md)を参照。
+対象範囲・構成・実装済みの契約は[設計書](docs/design.md)を参照。
 
 ## 開発
 
@@ -601,6 +601,7 @@ uv run pytest -q
 uv run pytest --cov --cov-report=term-missing --cov-report=json
 uv run python scripts/coverage_gate.py coverage.json --lines 90 --branches 80
 uv run ruff check .
+uv run ruff format --check
 uv run mypy
 ```
 

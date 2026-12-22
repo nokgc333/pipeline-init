@@ -73,7 +73,7 @@ def test_integration_documentation(readme: str) -> None:
     for required in (
         ".pre-commit-config.yaml",
         "https://github.com/nokgc333/pipeline-init",
-        "rev: v1.0.0",
+        "rev: v1.0.1",
         "pipeline-init-check-all",
         "pre-commit run --hook-stage manual",
         "SKIP=pipeline-init-check git commit",
@@ -82,10 +82,10 @@ def test_integration_documentation(readme: str) -> None:
         "NFR-001",
         "3.2.0",
         "language_version",
-        "uvx pipeline-init@1.0.0",
+        "uvx pipeline-init@1.0.1",
         '--p4 "p4 -p <port> -u svc_pipeline"',
         'p4 -p <port> -u svc_pipeline "$@"',
-        'uvx pipeline-init@1.0.0 "$@"',
+        'uvx pipeline-init@1.0.1 "$@"',
         "%serverport%",
         "P4TICKETS",
         "--timeout",
@@ -110,3 +110,13 @@ def test_readme_integration_commands_match() -> None:
         assert blocks, f"Missing integration commands in {name}"
         commands.append([re.sub(r"(?m)\s*#.*$", "", block).strip() for block in blocks])
     assert commands[0] == commands[1]
+
+
+def test_readme_links_resolve_on_pypi() -> None:
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    targets = re.findall(r"\[[^\]]+\]\(([^)]+)\)", text)
+    assert targets
+    for target in targets:
+        assert target.startswith(("http", "#", "mailto:")), (
+            f"PyPI does not resolve repo-relative README links: {target}"
+        )
