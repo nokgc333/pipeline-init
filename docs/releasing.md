@@ -17,7 +17,9 @@ Publishing uses PyPI Trusted Publishing (no API token is stored). The workflow
 1. Open a `chore: release vX.Y.Z` pull request that sets `version` in `pyproject.toml`, runs `uv lock`
    and commits `uv.lock` (CI uses `uv sync --locked`), and updates the version pins that the docs and
    tests carry (`rev: vX.Y.Z` in the pre-commit examples and `uvx pipeline-init@X.Y.Z`, found with
-   `grep -rn "<old version>"`). Merge it after CI is green.
+   `grep -rn "<old version>"`). Keep statements that record what was tested or published under an
+   older version (for example the tables in `dcc-check.md`). `README.md` is the PyPI project
+   description, so its links must stay absolute (a test enforces it). Merge it after CI is green.
    When CLI output changes, regenerate the quickstart image with `uv run python scripts/make_demo_svg.py`;
    otherwise `--check` and the demo image test fail.
 2. Confirm CI on `main` is green for the merge commit.
