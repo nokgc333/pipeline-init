@@ -70,6 +70,16 @@ def test_requires_exactly_one_path(
     assert not (project / TARGET).exists()
 
 
+def test_help_shows_single_path_usage(capsys: pytest.CaptureFixture[str]) -> None:
+    """Show one PATH in bump --help while still rejecting multiple paths."""
+    with pytest.raises(SystemExit) as raised:
+        main(["bump", "--help"])
+    assert raised.value.code == 0
+    out = capsys.readouterr().out
+    assert "usage: pipeline-init bump [-h] [--apply] [--ruleset RULESET] PATH" in out
+    assert "PATH [PATH ...]" not in out
+
+
 @pytest.mark.parametrize("problem", ["missing-config", "invalid-config", "unknown", "invalid"])
 def test_config_errors_exit_three(
     project: Path, capsys: pytest.CaptureFixture[str], problem: str

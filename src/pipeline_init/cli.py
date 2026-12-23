@@ -91,7 +91,11 @@ def build_parser() -> _Parser:
     )
     init.add_argument("--dcc", action="append", help="enable a DCC")
     init.add_argument("--dry-run", action="store_true", help="show planned paths without writing")
-    bump_parser = commands.add_parser("bump", help="copy a file to its next version")
+    bump_parser = commands.add_parser(
+        "bump",
+        help="copy a file to its next version",
+        usage="%(prog)s [-h] [--apply] [--ruleset RULESET] PATH",
+    )
     bump_parser.add_argument(
         "path", nargs="+", metavar="PATH", help="one file path relative to cwd or absolute"
     )
