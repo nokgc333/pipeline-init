@@ -1,6 +1,7 @@
 """Specify the two published pre-commit hook contracts without a YAML dependency."""
 
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -112,11 +113,57 @@ def test_readme_integration_commands_match() -> None:
     assert commands[0] == commands[1]
 
 
+class _ReadmeHTMLParser(HTMLParser):
+    """Collect anchor and image destinations from README markup."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.targets: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attribute = {"a": "href", "img": "src"}.get(tag)
+        for name, value in attrs:
+            if name == attribute and value is not None:
+                self.targets.append(value)
+
+
+def _readme_targets(text: str) -> list[str]:
+    html = _ReadmeHTMLParser()
+    html.feed(text)
+    html.close()
+    targets = re.findall(r"\[[^\]]+\]\(([^)]+)\)", text)
+    # A reference definition can put its destination on the next line, before a title.
+    definitions = re.findall(
+        r"(?m)^ {0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?(?:<([^>\n]*)>|(\S+))", text
+    )
+    targets.extend(angled or plain for angled, plain in definitions)
+    return targets + html.targets
+
+
+def _relative_links(targets: list[str]) -> list[str]:
+    return [url for url in targets if not url.startswith(("https://", "http://", "#", "mailto:"))]
+
+
+@pytest.mark.parametrize(
+    "markup",
+    [
+        "[guide](docs/guide.md)",
+        '[guide][ref]\n\n[ref]: docs/guide.md "Guide"',
+        "[guide][]\n\n[guide]:\n  <docs/guide.md>",
+        "<A class='button' HREF='docs/guide.md'>guide</A>",
+        '<img alt="guide" src="docs/guide.md" />',
+    ],
+)
+def test_relative_readme_links(markup: str) -> None:
+    """Reject relative links while accepting their absolute equivalents."""
+    assert _relative_links(_readme_targets(markup)) == ["docs/guide.md"]
+    absolute = markup.replace("docs/guide.md", "https://example.org/guide")
+    assert not _relative_links(_readme_targets(absolute))
+
+
 def test_readme_links_resolve_on_pypi() -> None:
     text = (ROOT / "README.md").read_text(encoding="utf-8")
-    targets = re.findall(r"\[[^\]]+\]\(([^)]+)\)", text)
+    targets = _readme_targets(text)
     assert targets
-    for target in targets:
-        assert target.startswith(("http", "#", "mailto:")), (
-            f"PyPI does not resolve repo-relative README links: {target}"
-        )
+    relative = _relative_links(targets)
+    assert not relative, f"PyPI does not resolve repo-relative README links: {relative}"
