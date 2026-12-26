@@ -456,7 +456,9 @@ project root, also after moving the project and updating `HOUDINI_PACKAGE_DIR`).
 On 2026-12-22, Blender 4.5.3 LTS background mode with the published 1.0.0 wheel from PyPI
 confirmed the generated files, relative folder paths, no startup script, and unchanged `use_relative_paths`;
 no real add-on or tool consuming the JSON was verified or is shipped. The JSON alone does not configure Blender.
-Unreal output, Houdini 20.5, and a Houdini GUI session remain pending; see [recorded results](dcc-check.md).
+Unreal Engine 5.5.4 smoke and adapter output were checked headlessly on 2026-12-26 with a release-branch 1.0.1 wheel on one macOS machine; 5.4, a GUI session, and downstream JSON consumption remain unverified.
+Houdini 20.5 and a Houdini GUI session remain pending.
+See [recorded results](dcc-check.md).
 The smoke report's `adapters` check plans all three via the public registry and parses JSON
 in memory and compares each planned file with the file written by its `init_project` call
 in the temporary project. That call writes the files; the temporary project is removed afterwards.

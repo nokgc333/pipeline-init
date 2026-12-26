@@ -17,7 +17,8 @@ IF-001 through IF-005 and the public Python API are frozen for 1.x within the sc
 The smoke script passed headlessly in Blender 4.5.3 and Houdini 22.0.508.
 Blender adapter output was checked using the published 1.0.0 wheel from PyPI; downstream tools remain unverified.
 Perforce was checked once on a local Helix Core 2026.2 server; other setups remain unverified.
-Houdini 20.5 and a Houdini GUI session, Unreal Engine 5.4+, and Unreal adapter output remain pending.
+Unreal Engine 5.5.4 smoke and adapter output were checked headlessly on 2026-12-26 with a release-branch 1.0.1 wheel on one macOS machine; 5.4, a GUI session, and downstream JSON consumption remain unverified.
+Houdini 20.5 and a Houdini GUI session remain pending.
 Automated Perforce tests use a fake `p4`.
 Unreal Engine 5.1 ships Python 3.9.7, below the supported range.
 See the [DCC acceptance records](https://github.com/nokgc333/pipeline-init/blob/main/docs/dcc-check.md) for the tested checkouts, wheels, and scope,
@@ -504,7 +505,8 @@ The Steam edition GUI remains pending because terminal exports did not reach it 
 Blender 4.5.3 LTS background mode was checked with the published 1.0.0 wheel from PyPI:
 generated files, relative folder paths, no startup script, and unchanged `use_relative_paths`.
 No real add-on or tool consuming the Blender JSON was verified; none is shipped, and the JSON alone does not configure Blender.
-Unreal Engine output, Houdini 20.5, and a Houdini GUI session remain **unverified**.
+Unreal Engine 5.5.4 smoke and adapter output were checked headlessly on 2026-12-26 with a release-branch 1.0.1 wheel on one macOS machine; 5.4, a GUI session, and downstream JSON consumption remain unverified.
+Houdini 20.5 and a Houdini GUI session remain pending.
 See [the manual adapter output check](https://github.com/nokgc333/pipeline-init/blob/main/docs/dcc-check.md#adapter-output-check).
 
 `init` refuses existing output paths. `--dry-run` previews the same ordered writes.
