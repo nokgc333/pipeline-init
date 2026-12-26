@@ -115,12 +115,12 @@ def build_parser() -> _Parser:
     baseline.add_argument(
         "--write-baseline", action="store_true", help="record current violations (requires --all)"
     )
-    doctor_parser = commands.add_parser(
-        "doctor", help="diagnose project configuration without writing"
-    )
+    doctor_help = "diagnose project configuration without writing"
+    doctor_parser = commands.add_parser("doctor", help=doctor_help, description=doctor_help)
     doctor_parser.add_argument("path", nargs="?", default=".", type=Path)
     doctor_parser.add_argument("--ruleset")
-    schema = commands.add_parser("schema", help="export a bundled JSON Schema")
+    schema_help = "export a bundled JSON Schema"
+    schema = commands.add_parser("schema", help=schema_help, description=schema_help)
     schema.add_argument("name", choices=("project", "ruleset"))
     schema.add_argument("--output", type=Path)
     return parser

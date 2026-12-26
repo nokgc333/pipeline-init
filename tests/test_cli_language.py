@@ -434,6 +434,30 @@ def test_argparse_help_and_unknown_options_stay_english(
         assert not _japanese(captured.out + captured.err)
 
 
+@pytest.mark.parametrize("language", ["en", "ja"])
+@pytest.mark.parametrize(
+    "command,description",
+    [
+        ("doctor", "diagnose project configuration without writing"),
+        ("schema", "export a bundled JSON Schema"),
+    ],
+)
+def test_doctor_and_schema_explain_their_purpose_in_help(
+    language: str,
+    command: str,
+    description: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Use consistent argparse help text in both supported result languages."""
+    monkeypatch.setenv("PIPELINE_INIT_LANG", language)
+    for args in (["--help"], [command, "--help"]):
+        with pytest.raises(SystemExit) as raised:
+            main(args)
+        assert raised.value.code == 0
+        assert description in capsys.readouterr().out
+
+
 def test_python_command_text_stays_english_in_japanese_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
