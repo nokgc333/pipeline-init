@@ -144,7 +144,7 @@ See Blender's [command-line arguments][blender-cli].
 
 4. Copy the JSON payload from Output Log, omitting any Editor log prefix.
 
-For a headless alternative, enable the Python Editor Script Plugin in a content-only scratch project
+For a headless alternative (the form that was run; adjust the flags to your installation), enable the Python Editor Script Plugin in a content-only scratch project
 and run the Editor with `PIPELINE_INIT_SRC` set as above:
 
 ```sh
@@ -162,7 +162,7 @@ with `PIPELINE_INIT_SRC` pointing at the wheel.
 The smoke script reported `ok: true`, `pipeline_init: 1.0.1`, `load_ms: 0.51`, and all 10 checks true.
 Only 5.5.4 was tested on one machine, macOS only; the stated minimum 5.4 and a GUI session remain unverified.
 The Editor aborted during its own shutdown (`SIGABRT` in Slate teardown) after the result file was written;
-this is an Editor exit problem, not attributed to this package.
+the reported stack frames are in Editor teardown code (Slate), and the cause was not investigated further.
 Unreal Engine 5.1 (Python 3.9.7) remains unsupported.
 
 See Epic's [Python scripting documentation][unreal-python].
@@ -171,7 +171,7 @@ See Epic's [Python scripting documentation][unreal-python].
 
 **Partly done.** Step 1 (Houdini) was verified headlessly with `hython` 22.0.508 on 2026-12-20, see the result below.
 Step 3 (Blender generated output) was checked in Blender 4.5.3 LTS background mode on 2026-12-22.
-Step 2 (Unreal generated output and Editor folder recognition) was checked headlessly in 5.5.4 on 2026-12-26.
+Step 2 (Unreal generated output and Editor directory check) was checked headlessly in 5.5.4 on 2026-12-26.
 Houdini 20.5, a Houdini GUI session, Unreal 5.4, and an Unreal GUI session remain unverified;
 real tools consuming the Unreal or Blender JSON remain unverified.
 Standalone JSON validation does not establish DCC behavior. Use a fresh scratch directory
@@ -187,7 +187,7 @@ pipeline-init init adapter-demo --name adapter-demo --ruleset game-ue --dcc houd
    `print(hou.getenv("JOB"))` and `print(hou.getenv("PIPELINE_INIT_PROJECT"))`.
    Confirm both resolve to the generated project root. Move the whole project, update
    `HOUDINI_PACKAGE_DIR`, restart, and repeat to check relocation.
-2. Unreal: **generated output and Editor folder recognition checked headlessly in 5.5.4 (2026-12-26)**.
+2. Unreal: **generated output and Editor directory check done headlessly in 5.5.4 (2026-12-26)**.
    Inspect `Config/pipeline-init-unreal.json` and the six generated `Content/` folders;
    with the generated directory as the project root, check each `/Game/` folder with
    `unreal.EditorAssetLibrary.does_directory_exist`.
@@ -225,7 +225,7 @@ Blender JSON had `relative_paths: true` and folders `libraries=blender/libraries
 `textures=blender/textures`; both resolved under the project root and existed as folders.
 No `.py` file (startup script) was generated, and Blender's `use_relative_paths` preference
 was unchanged. No real add-on or tool consuming the JSON was verified; none is shipped,
-and the JSON alone does not configure Blender. This does not establish Unreal output acceptance.
+and the JSON alone does not configure Blender. This paragraph concerns the Blender run only.
 
 Unreal adapter result (2026-12-26, the same headless Unreal Engine 5.5.4 Editor and release-branch 1.0.1 wheel):
 `pipeline-init init adapter-demo --name adapter-demo --ruleset game-ue --dcc unreal`
