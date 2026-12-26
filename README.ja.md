@@ -16,7 +16,8 @@ IF-001〜IF-005と公開Python APIは、[Interface stability (1.x)](docs/design.
 スモークスクリプトはBlender 4.5.3とHoudini 22.0.508でヘッドレス実行に成功した。
 Blenderのアダプター出力はPyPI公開済みの1.0.0 wheelで確認済み。出力を読むツールは未検証。
 PerforceはローカルのHelix Core 2026.2サーバーで1回確認済み。他の構成は未検証。
-Houdini 20.5とHoudiniのGUIセッション、Unreal Engine 5.4+、Unrealのアダプター出力は確認待ち。
+Unreal Engine 5.5.4のスモークとアダプター出力は、2026-12-26にmacOSの1台でリリースブランチからビルドした1.0.1 wheelを使い、ヘッドレスで確認した。5.4、GUIセッション、下流ツールによるJSONの読み込みは未検証。
+Houdini 20.5とHoudiniのGUIセッションは確認待ち。
 Perforceの自動テストには偽の `p4` を使っている。
 Unreal Engine 5.1に同梱されるPython 3.9.7はサポート範囲を下回る。
 検証したチェックアウト・wheelと範囲は[DCC検証記録](docs/dcc-check.md)、残る検証上の制約は
@@ -501,7 +502,8 @@ Steam版GUIは、端末の環境変数が届かず、試したSteam起動オプ�
 Blender 4.5.3 LTSのバックグラウンド実行では、PyPI公開済みの1.0.0 wheelで生成ファイル、
 相対フォルダパス、起動スクリプトがないこと、`use_relative_paths` が変わらないことを確認した。
 JSONを読む実際のアドオン・ツールは未検証で、同梱もしていない。JSON単体ではBlenderを設定しない。
-Unreal Engineの出力、Houdini 20.5、HoudiniのGUIは **未検証**。
+Unreal Engine 5.5.4のスモークとアダプター出力は、2026-12-26にmacOSの1台でリリースブランチからビルドした1.0.1 wheelを使い、ヘッドレスで確認した。5.4、GUIセッション、下流ツールによるJSONの読み込みは未検証。
+Houdini 20.5とHoudiniのGUIセッションは確認待ち。
 [アダプター出力の手動確認](docs/dcc-check.md#adapter-output-check)を参照。
 
 `init` は既存の出力先を拒否し、`--dry-run` は同じ順序の作成予定を表示する。

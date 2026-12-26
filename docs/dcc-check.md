@@ -123,7 +123,7 @@ Use the version directory and Python filename included in your installation.
 
 See Blender's [command-line arguments][blender-cli].
 
-## Unreal Engine 5.4+ (version to be confirmed)
+## Unreal Engine 5.4+ (5.5.4 checked headlessly; 5.4 not run)
 
 1. Open a project in the intended Editor installation.
    Enable **Edit > Plugins > Scripting > Python Editor Script Plugin**, then restart the Editor.
@@ -144,14 +144,36 @@ See Blender's [command-line arguments][blender-cli].
 
 4. Copy the JSON payload from Output Log, omitting any Editor log prefix.
 
+For a headless alternative (the form that was run; adjust the flags to your installation), enable the Python Editor Script Plugin in a content-only scratch project
+and run the Editor with `PIPELINE_INIT_SRC` set as above:
+
+```sh
+UnrealEditor <project>.uproject -nullrhi -unattended -nosplash -nosound -ExecutePythonScript=<script>
+```
+
+The script executes `scripts/dcc_smoke.py` with
+`exec(open(...).read(), {"__name__": "dcc_smoke"})` inside the Editor.
+
+Unreal Engine result (2026-12-26, macOS 26.3 arm64, Unreal Engine 5.5.4,
+build `40574608+++UE5+Release-5.5`, embedded Python 3.11.8):
+the headless Editor in a content-only scratch project with the Python Editor Script Plugin enabled
+loaded the 1.0.1 wheel built from the release branch, not a PyPI download,
+with `PIPELINE_INIT_SRC` pointing at the wheel.
+The smoke script reported `ok: true`, `pipeline_init: 1.0.1`, `load_ms: 0.51`, and all 10 checks true.
+Only 5.5.4 was tested on one machine, macOS only; the stated minimum 5.4 and a GUI session remain unverified.
+The Editor aborted during its own shutdown (`SIGABRT` in Slate teardown) after the result file was written;
+the reported stack frames are in Editor teardown code (Slate), and the cause was not investigated further.
+Unreal Engine 5.1 (Python 3.9.7) remains unsupported.
+
 See Epic's [Python scripting documentation][unreal-python].
 
 ## Adapter output check
 
 **Partly done.** Step 1 (Houdini) was verified headlessly with `hython` 22.0.508 on 2026-12-20, see the result below.
 Step 3 (Blender generated output) was checked in Blender 4.5.3 LTS background mode on 2026-12-22.
-Step 2 (Unreal output), Houdini 20.5, and a Houdini GUI session remain pending;
-a real Blender add-on or tool consuming the JSON remains unverified.
+Step 2 (Unreal generated output and Editor directory check) was checked headlessly in 5.5.4 on 2026-12-26.
+Houdini 20.5, a Houdini GUI session, Unreal 5.4, and an Unreal GUI session remain unverified;
+real tools consuming the Unreal or Blender JSON remain unverified.
 Standalone JSON validation does not establish DCC behavior. Use a fresh scratch directory
 and the CLI environment containing the implementation under test:
 
@@ -165,7 +187,10 @@ pipeline-init init adapter-demo --name adapter-demo --ruleset game-ue --dcc houd
    `print(hou.getenv("JOB"))` and `print(hou.getenv("PIPELINE_INIT_PROJECT"))`.
    Confirm both resolve to the generated project root. Move the whole project, update
    `HOUDINI_PACKAGE_DIR`, restart, and repeat to check relocation.
-2. Unreal: inspect `Config/pipeline-init-unreal.json` and the six generated `Content/` folders.
+2. Unreal: **generated output and Editor directory check done headlessly in 5.5.4 (2026-12-26)**.
+   Inspect `Config/pipeline-init-unreal.json` and the six generated `Content/` folders;
+   with the generated directory as the project root, check each `/Game/` folder with
+   `unreal.EditorAssetLibrary.does_directory_exist`.
    With `ue-import-validator` available, configure it to read this JSON and confirm content_root,
    content_folders, and prefixes match its input. This JSON alone is not an Editor configuration
    and `pipeline-init check` does not enforce its prefixes.
@@ -200,7 +225,19 @@ Blender JSON had `relative_paths: true` and folders `libraries=blender/libraries
 `textures=blender/textures`; both resolved under the project root and existed as folders.
 No `.py` file (startup script) was generated, and Blender's `use_relative_paths` preference
 was unchanged. No real add-on or tool consuming the JSON was verified; none is shipped,
-and the JSON alone does not configure Blender. This does not establish Unreal output acceptance.
+and the JSON alone does not configure Blender. This paragraph concerns the Blender run only.
+
+Unreal adapter result (2026-12-26, the same headless Unreal Engine 5.5.4 Editor and release-branch 1.0.1 wheel):
+`pipeline-init init adapter-demo --name adapter-demo --ruleset game-ue --dcc unreal`
+was run with the Editor's embedded Python 3.11.8, using the module via the wheel.
+It created `Config/pipeline-init-unreal.json` with keys `format`, `version`, `project`,
+`content_root`, `content_folders`, and `asset_prefixes`, and six `Content/` folders:
+`Blueprints`, `Characters`, `Environments`, `Materials`, `Props`, and `Textures`.
+With the generated directory as the project root, the Editor reported
+`unreal.EditorAssetLibrary.does_directory_exist` true for `/Game/Blueprints`, `/Game/Characters`,
+`/Game/Environments`, `/Game/Materials`, `/Game/Props`, and `/Game/Textures`.
+The JSON was not consumed by `ue-import-validator` or any real tool, so downstream consumption remains unverified.
+The one-machine, macOS-only, headless, version, and Editor shutdown limits recorded above also apply.
 
 Record the DCC build, Python version, command, date, observed values, and downstream tool
 version where used. Return the observations for review; only the recorded observations here are claimed.
@@ -222,15 +259,16 @@ Standalone Python exits with status 0 on success and 1 on failure.
 Inside a DCC, use the JSON as the result because the host may handle process status differently.
 The console invocation above only prints; it does not raise SystemExit.
 
-The smoke script has passed in Blender 4.5.3 and in Houdini 22.0.508 (both headless). Houdini 20.5
-was not run, and Houdini GUI and Unreal adapter output remain pending. Blender generated output was checked
-as recorded above; downstream consumption remains unverified. Unreal Engine is
-deferred; its row stays pending until a payload is returned and reviewed as FR-003 evidence.
+The smoke script has passed headlessly in Blender 4.5.3, Houdini 22.0.508, and Unreal Engine 5.5.4.
+Unreal smoke and generated adapter output were checked on 2026-12-26 as recorded above;
+5.4, a GUI session, and downstream JSON consumption remain unverified.
+Houdini 20.5 was not run, and a Houdini GUI session remains pending.
+Blender generated output was checked as recorded above; downstream consumption remains unverified.
 
 | DCC | Version | Python | ok | load_ms | Date |
 | --- | --- | --- | --- | --- | --- |
 | Houdini | 22.0.508 (Indie Steam Edition, `hython`, the 1.0.0 wheel built from the release branch; 20.5 not run) | 3.13.17 | true | 0.53 | 2026-12-22 |
-| Unreal Engine | 5.4+; deferred (5.1 ships Python 3.9.7, below the supported range) | Pending | Pending | Pending | Pending |
+| Unreal Engine | 5.5.4 (build `40574608+++UE5+Release-5.5`, headless Editor, the 1.0.1 wheel built from the release branch; 5.4 not run; 5.1 unsupported) | 3.11.8 | true | 0.51 | 2026-12-26 |
 | Blender | 4.5.3 (`--background`, the 1.0.0 wheel built from the release branch) | 3.11.11 | true | 0.56 | 2026-12-22 |
 | Blender | 4.5.3 LTS (`--background`, published 1.0.0 wheel downloaded from PyPI) | 3.11.11 | true | 0.55 | 2026-12-22 |
 
