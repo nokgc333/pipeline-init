@@ -20,6 +20,7 @@ TOKEN_NAME_PATTERN = r"[a-z][a-z0-9_]*"
 # Use the strictest common file system segment limit and Linux PATH_MAX.
 MAX_SEGMENT_BYTES = 255
 MAX_PATH_BYTES = 4096
+MAX_ENUM_VALUES = 256
 WINDOWS_FORBIDDEN_CHARACTERS = frozenset(':<>"|?*' + "".join(map(chr, range(32))))
 _WINDOWS_RESERVED_NAMES = frozenset(
     (
@@ -315,6 +316,8 @@ class Token:
                 raise ValueError(msg("tokens.unsafe_token_pattern", name=self.name, reason=reason))
 
     def _validate_enum(self) -> None:
+        if len(self.values) > MAX_ENUM_VALUES:
+            raise ValueError(msg("ruleset.enum_values_limit", maximum=MAX_ENUM_VALUES))
         if self.pattern is not None or self.width is not None:
             raise ValueError(msg("tokens.enum_options", name=self.name))
         if not self.values or "" in self.values:

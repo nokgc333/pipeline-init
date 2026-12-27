@@ -37,8 +37,9 @@ file you name and never overwrites an existing path. Reports are in scope when t
   memory (for example through a crafted glob pattern);
 - `check --all` follows a symbolic link out of the project root.
 
-Glob pattern and path limits bound each single glob match, not total work from ruleset size
-or the link check in `check --all` on very deep directory chains.
+Glob pattern and path limits bound each single glob match. Ruleset size and count limits
+bound aggregate ruleset work, but do not bound the link check in `check --all` on very deep
+directory chains or token regex matching time.
 
 Token `pattern` entries use Python `re`. TOML rulesets and Python-built tokens reject
 these shapes at load time:
@@ -83,6 +84,11 @@ This is a best-effort structural check, not a proof of bounded matching time. Kn
 - polynomial growth through bounded repeats, such as five concatenated `a{0,254}` elements:
   the cap counts only unbounded repeats, and on a 255-byte name `{0,254}` behaves like `*`;
 - fixed outer counts multiplying inner repeats, such as `(?:.a*a*){3}b`.
+
+Ruleset size and count limits bound total ruleset work: 64 KiB of UTF-8 text, 64 tokens,
+64 templates, 256 exclude patterns, 512 layout folders, 512 placement entries, and 256 values
+per enum token. File reads stop after 65,537 bytes and oversized input is rejected before parsing.
+These limits do not guarantee bounded token regex matching time.
 
 These accepted forms can still take seconds to effectively forever on names near the 255-byte
 limit. The name limit bounds input size, not elapsed time. Four unbounded repeats in

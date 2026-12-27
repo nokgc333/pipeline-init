@@ -24,6 +24,11 @@ from pipeline_init.messages import msg
 
 BUNDLED_RULESETS: tuple[str, ...] = ("game-ue", "generic")
 MAX_GLOB_LENGTH = 1024
+MAX_RULESET_BYTES = 65536
+MAX_TOKENS = 64
+MAX_TEMPLATES = 64
+MAX_EXCLUDES = 256
+MAX_FOLDERS = 512
 _FOLDER_PATTERN = re.compile(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
 
 
@@ -277,6 +282,8 @@ def glob_validation_reason(pattern: str) -> str | None:
 
 
 def _read_exclude(data: object, source: str) -> tuple[str, ...]:
+    if isinstance(data, list) and len(data) > MAX_EXCLUDES:
+        raise RulesetError(source, "exclude", msg("ruleset.excludes_limit", maximum=MAX_EXCLUDES))
     if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
         raise RulesetError(source, "exclude", msg("ruleset.array_strings"))
     seen: set[str] = set()
@@ -323,15 +330,21 @@ def _read_layout(data: object, source: str) -> tuple[str, ...]:
         if key != "folders":
             raise RulesetError(source, f"layout.{key}", msg("ruleset.unknown_key"))
     folders = data.get("folders")
+    if isinstance(folders, list) and len(folders) > MAX_FOLDERS:
+        raise RulesetError(
+            source, "layout.folders", msg("ruleset.folders_limit", maximum=MAX_FOLDERS)
+        )
     if not isinstance(folders, list) or not all(isinstance(item, str) for item in folders):
         raise RulesetError(source, "layout.folders", msg("ruleset.array_strings"))
     seen: dict[str, str] = {}
-    for index, folder in enumerate(folders):
+    seen_folders: set[str] = set()
+    for folder in folders:
         _validate_folder(folder, source, "layout.folders")
-        if folder in folders[:index]:
+        if folder in seen_folders:
             raise RulesetError(
                 source, "layout.folders", msg("ruleset.duplicate_folder", folder=repr(folder))
             )
+        seen_folders.add(folder)
         _check_folder_case(folder, seen, source, "layout.folders")
     return tuple(folders)
 
@@ -339,6 +352,8 @@ def _read_layout(data: object, source: str) -> tuple[str, ...]:
 def _read_placement(data: object, source: str) -> dict[str, tuple[str, ...]]:
     if not isinstance(data, dict):
         raise RulesetError(source, "placement", msg("ruleset.expected_table"))
+    if len(data) > MAX_FOLDERS:
+        raise RulesetError(source, "placement", msg("ruleset.folders_limit", maximum=MAX_FOLDERS))
     placement: dict[str, tuple[str, ...]] = {}
     seen: dict[str, str] = {}
     for folder, extensions in data.items():
@@ -411,6 +426,10 @@ def _build_token(name: str, data: object, source: str) -> Token:
 def _build_templates(data: object, tokens: tuple[Token, ...], source: str) -> dict[str, NameRule]:
     if not isinstance(data, dict):
         raise RulesetError(source, "templates", msg("ruleset.expected_table"))
+    if len(data) > MAX_TEMPLATES:
+        raise RulesetError(
+            source, "templates", msg("ruleset.templates_limit", maximum=MAX_TEMPLATES)
+        )
     templates: dict[str, NameRule] = {}
     for name, value in data.items():
         location = f"templates.{name}"
@@ -426,6 +445,8 @@ def _build_templates(data: object, tokens: tuple[Token, ...], source: str) -> di
 
 
 def parse_ruleset(text: str, source: str = "<string>") -> Ruleset:
+    if len(text.encode("utf-8")) > MAX_RULESET_BYTES:
+        raise RulesetError(source, "ruleset", msg("ruleset.bytes_limit", maximum=MAX_RULESET_BYTES))
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
@@ -434,6 +455,8 @@ def parse_ruleset(text: str, source: str = "<string>") -> Ruleset:
     token_data = data.get("tokens")
     if not isinstance(token_data, dict):
         raise RulesetError(source, "tokens", msg("ruleset.expected_table"))
+    if len(token_data) > MAX_TOKENS:
+        raise RulesetError(source, "tokens", msg("ruleset.tokens_limit", maximum=MAX_TOKENS))
     tokens = tuple(_build_token(key, value, source) for key, value in token_data.items())
     templates = _build_templates(data.get("templates"), tokens, source)
     # [layout] is optional, so rulesets written before folders existed still load.
@@ -445,9 +468,15 @@ def parse_ruleset(text: str, source: str = "<string>") -> Ruleset:
 
 def load_ruleset(path: Path) -> Ruleset:
     try:
-        text = path.read_text(encoding="utf-8")
-    # ValueError covers bad encodings and NUL bytes in the path.
+        with path.open("rb") as stream:
+            content = stream.read(MAX_RULESET_BYTES + 1)
     except (OSError, ValueError) as error:
+        raise RulesetError(str(path), "file", str(error)) from error
+    if len(content) > MAX_RULESET_BYTES:
+        raise RulesetError(str(path), "file", msg("ruleset.bytes_limit", maximum=MAX_RULESET_BYTES))
+    try:
+        text = content.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    except UnicodeError as error:
         raise RulesetError(str(path), "file", str(error)) from error
     return parse_ruleset(text, str(path))
 

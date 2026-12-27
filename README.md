@@ -587,6 +587,7 @@ Exit codes:
 - Failed writes roll back paths created by that run. Existing paths and nonempty folders are kept; cleanup failures are attached to the error.
 - Naming and ruleset folder checks reject unsafe paths and Windows names. Planned new folders must resolve inside the project root.
 - Validated names and ruleset folder paths have UTF-8 limits of 255 bytes per segment and 4096 bytes per relative path.
+- Rulesets are limited to 64 KiB of UTF-8 text, 64 tokens, 64 templates, 256 exclude patterns, 512 layout folders and 512 placement entries, with 256 values per enum token. Token regex timing remains best-effort.
 - Loaded configuration and rulesets are immutable, including nested DCC and tool settings.
 - To report a vulnerability, follow [SECURITY.md](https://github.com/nokgc333/pipeline-init/blob/main/SECURITY.md) (private reporting, not a public issue).
 

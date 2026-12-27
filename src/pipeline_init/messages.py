@@ -365,6 +365,30 @@ CATALOG: dict[str, dict[str, str]] = {
         "en": "exclude[{index}]: {reason}",
         "ja": "除外パターン exclude[{index}]: {reason}",
     },
+    "ruleset.bytes_limit": {
+        "en": "ruleset must not exceed {maximum} bytes",
+        "ja": "ルールセットは {maximum} バイト以内が必要",
+    },
+    "ruleset.tokens_limit": {
+        "en": "tokens must not exceed {maximum} entries",
+        "ja": "トークンは {maximum} 件以内が必要",
+    },
+    "ruleset.templates_limit": {
+        "en": "templates must not exceed {maximum} entries",
+        "ja": "テンプレートは {maximum} 件以内が必要",
+    },
+    "ruleset.excludes_limit": {
+        "en": "exclude must not exceed {maximum} patterns",
+        "ja": "除外パターンは {maximum} 件以内が必要",
+    },
+    "ruleset.folders_limit": {
+        "en": "folders must not exceed {maximum} entries",
+        "ja": "フォルダは {maximum} 件以内が必要",
+    },
+    "ruleset.enum_values_limit": {
+        "en": "enum values must not exceed {maximum} entries",
+        "ja": "列挙値は {maximum} 件以内が必要",
+    },
     "ruleset.expected_string": {"en": "expected string", "ja": "文字列が必要"},
     "ruleset.expected_table": {"en": "expected table", "ja": "テーブルが必要"},
     "ruleset.extension_pattern": {

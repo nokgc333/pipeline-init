@@ -156,7 +156,7 @@ stopping before the first oversized segment or total-length overflow, so exclude
 These limits bound each single glob match, not total work. Measurements on one machine
 (macOS, arm64, Python 3.11): about 1.9 ms for `"?*" + "a"*100 + "?b"` against
 `"a"*254 + "b"`; about 225 ms for 2047 segments against `"**/" + "?/"*510 + "?"` (1024 characters).
-Total work remains unbounded by these limits:
+Additional ruleset bounds and remaining traversal costs are:
 
 - `check --all` carries immutable per-pattern states from parent to child in
   [scan.py](../src/pipeline_init/scan.py), consuming each directory name once. Exclusion work
@@ -169,8 +169,11 @@ Total work remains unbounded by these limits:
   `"**/" + "?/"*510 + "q"`. The walk itself is still about depth squared for a chain,
   because each directory's link check resolves every ancestor: with no patterns at all a real
   chain took about 0.03 s at depth 100, 0.13 s at 200 and 0.8 s at 400 on one machine.
-- Cost grows with pattern count and ruleset size: about 2.2 s for 2000 distinct adversarial
-  patterns against one 255-byte name on one machine; no aggregate work or ruleset-size limit exists.
+- Rulesets are limited to 65,536 UTF-8 bytes (64 KiB), checked before parsing; file reads
+  stop after 65,537 bytes. Counts are limited to 64 tokens, 64 templates, 256 exclude patterns,
+  512 layout folders and, separately, 512 placement entries, with 256 values per enum token.
+  Counts are checked before per-item validation; enum limits also apply to Python-built tokens.
+  These limits bound aggregate ruleset work, but do not guarantee bounded token regex time.
 - Token `pattern` entries use Python `re`. TOML rulesets and Python-built tokens reject
   these shapes at load time:
 
