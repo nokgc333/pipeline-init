@@ -232,11 +232,11 @@ Additional ruleset bounds and remaining traversal costs are:
   same result as `re` for every pattern that loads today, including character classes, flags,
   lazy and possessive repeats, atomic groups, lookarounds and conditional groups; that is a
   regular expression engine, not a small matcher. A matcher for only a subset would change which
-  rulesets load, which the 1.x compatibility declaration does not allow, and a third-party
-  engine would end the standard-library-only runtime. Glob exclusions already use a hand-written
-  iterative matcher. For token patterns, the work stays bounded only by the 255-byte name limit,
-  the 512-character pattern limit, the cap of four unbounded repeats, the structural checks above,
-  and the ruleset size and count limits; the CI time limit in [SECURITY.md](../SECURITY.md) remains the
+  rulesets load, so rulesets that are valid today would stop loading, against the intent of 1.x
+  stability, and a third-party engine would end the standard-library-only runtime. Glob exclusions already use a hand-written
+  iterative matcher. For token patterns, the 255-byte name limit, the 512-character pattern limit,
+  the cap of four non-possessive unbounded repeats, the structural checks above, and the ruleset
+  size and count limits bound input size and rule shape, not elapsed time; the CI time limit in [SECURITY.md](../SECURITY.md) remains the
   recommended guard for untrusted rulesets. A possible later direction is an opt-in restricted
   token syntax (literals, character classes and bounded repeats) with its own linear matcher,
   added next to `pattern` with a ruleset data version change; it is not scheduled.
