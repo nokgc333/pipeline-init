@@ -225,7 +225,21 @@ Additional ruleset bounds and remaining traversal costs are:
   A review fuzzing run against an earlier version of this check (before the consecutive-optional
   rule and the length cap) reported 15,151 generated patterns, 12,631 accepted and 25 accepted
   patterns slower than one second (about 0.2% of accepted patterns). This is a reported sample, not
-  a bound, and not reproduced by the regression tests. A linear-time matcher is planned after v1.0.
+  a bound, and not reproduced by the regression tests. A linear-time matcher was evaluated and is not part of 1.x (see below).
+
+  Token matcher evaluation (issue #79). `pattern` values are Python `re` patterns, and `Token.matches`
+  uses `re.fullmatch`. A matcher with running time linear in the input would have to return the
+  same result as `re` for every pattern that loads today, including character classes, flags,
+  lazy and possessive repeats, atomic groups, lookarounds and conditional groups; that is a
+  regular expression engine, not a small matcher. A matcher for only a subset would change which
+  rulesets load, which the 1.x compatibility declaration does not allow, and a third-party
+  engine would end the standard-library-only runtime. Glob exclusions already use a hand-written
+  iterative matcher. For token patterns, the work stays bounded only by the 255-byte name limit,
+  the 512-character pattern limit, the cap of four unbounded repeats, the structural checks above,
+  and the ruleset size and count limits; the CI time limit in [SECURITY.md](../SECURITY.md) remains the
+  recommended guard for untrusted rulesets. A possible later direction is an opt-in restricted
+  token syntax (literals, character classes and bounded repeats) with its own linear matcher,
+  added next to `pattern` with a ruleset data version change; it is not scheduled.
 
   Known false positives and accepted rewrites are:
 

@@ -96,7 +96,8 @@ limit. The name limit bounds input size, not elapsed time. Four unbounded repeat
 A review fuzzing run against an earlier version of this check (before the consecutive-optional
 rule and the length cap) reported 15,151 generated patterns, 12,631 accepted and 25 accepted
 patterns slower than one second (about 0.2% of accepted patterns). This is a reported sample, not
-a bound, and not reproduced by the regression tests. A linear-time matcher is planned after v1.0.
+a bound, and not reproduced by the regression tests. A linear-time matcher was evaluated and is not part of 1.x;
+see "Token matcher evaluation" in [docs/design.md](docs/design.md).
 
 Known false positives and accepted rewrites are:
 
