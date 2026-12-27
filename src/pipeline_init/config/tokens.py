@@ -316,12 +316,12 @@ class Token:
                 raise ValueError(msg("tokens.unsafe_token_pattern", name=self.name, reason=reason))
 
     def _validate_enum(self) -> None:
-        if len(self.values) > MAX_ENUM_VALUES:
-            raise ValueError(msg("ruleset.enum_values_limit", maximum=MAX_ENUM_VALUES))
         if self.pattern is not None or self.width is not None:
             raise ValueError(msg("tokens.enum_options", name=self.name))
         if not self.values or "" in self.values:
             raise ValueError(msg("tokens.enum_values", name=self.name))
+        if len(self.values) > MAX_ENUM_VALUES:
+            raise ValueError(msg("ruleset.enum_values_limit", maximum=MAX_ENUM_VALUES))
         if len(set(self.values)) != len(self.values):
             raise ValueError(msg("tokens.duplicate_values", name=self.name))
         for value in self.values:

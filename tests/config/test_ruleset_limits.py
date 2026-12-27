@@ -55,7 +55,7 @@ def ruleset_text(location: str, count: int) -> str:
         ("templates", 64, "templates_limit"),
         ("exclude", 256, "excludes_limit"),
         ("layout.folders", 512, "folders_limit"),
-        ("placement", 512, "folders_limit"),
+        ("placement", 512, "placement_limit"),
     ],
 )
 @pytest.mark.parametrize("extra", [0, 1])
@@ -199,3 +199,22 @@ def test_invalid_utf8_file_keeps_file_error(tmp_path: Path) -> None:
     assert caught.value.source == str(path)
     assert caught.value.location == "file"
     assert isinstance(caught.value.__cause__, UnicodeDecodeError)
+
+
+def test_lone_surrogate_in_text_is_measured_not_crashed() -> None:
+    text = ruleset_text("tokens", 0) + "# \ud800\n"
+    assert parse_ruleset(text).name == "test"
+
+
+def test_lone_surrogate_text_over_limit_is_rejected() -> None:
+    text = ruleset_text("tokens", 0) + "# " + "\ud800" * 65536 + "\n"
+    with pytest.raises(RulesetError) as caught:
+        parse_ruleset(text)
+    assert caught.value.location == "ruleset"
+
+
+@pytest.mark.parametrize("values", [None, 5])
+def test_enum_without_a_usable_values_tuple_keeps_value_error(values: object) -> None:
+    with pytest.raises((ValueError, TypeError)) as caught:
+        Token("choice", TokenKind.ENUM, values=values)  # type: ignore[arg-type]
+    assert isinstance(caught.value, ValueError) == (values is None)

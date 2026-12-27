@@ -169,8 +169,9 @@ Additional ruleset bounds and remaining traversal costs are:
   `"**/" + "?/"*510 + "q"`. The walk itself is still about depth squared for a chain,
   because each directory's link check resolves every ancestor: with no patterns at all a real
   chain took about 0.03 s at depth 100, 0.13 s at 200 and 0.8 s at 400 on one machine.
-- Rulesets are limited to 65,536 UTF-8 bytes (64 KiB), checked before parsing; file reads
-  stop after 65,537 bytes. Counts are limited to 64 tokens, 64 templates, 256 exclude patterns,
+- Rulesets are limited to 65,536 UTF-8 bytes (64 KiB), checked before parsing, counting the
+  file bytes as stored (a CRLF file counts each CRLF as two bytes); file reads stop after
+  65,537 bytes. Counts are limited to 64 tokens, 64 templates, 256 exclude patterns,
   512 layout folders and, separately, 512 placement entries, with 256 values per enum token.
   Counts are checked before per-item validation; enum limits also apply to Python-built tokens.
   These limits bound aggregate ruleset work, but do not guarantee bounded token regex time.

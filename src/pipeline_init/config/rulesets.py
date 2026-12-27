@@ -353,7 +353,7 @@ def _read_placement(data: object, source: str) -> dict[str, tuple[str, ...]]:
     if not isinstance(data, dict):
         raise RulesetError(source, "placement", msg("ruleset.expected_table"))
     if len(data) > MAX_FOLDERS:
-        raise RulesetError(source, "placement", msg("ruleset.folders_limit", maximum=MAX_FOLDERS))
+        raise RulesetError(source, "placement", msg("ruleset.placement_limit", maximum=MAX_FOLDERS))
     placement: dict[str, tuple[str, ...]] = {}
     seen: dict[str, str] = {}
     for folder, extensions in data.items():
@@ -445,7 +445,7 @@ def _build_templates(data: object, tokens: tuple[Token, ...], source: str) -> di
 
 
 def parse_ruleset(text: str, source: str = "<string>") -> Ruleset:
-    if len(text.encode("utf-8")) > MAX_RULESET_BYTES:
+    if _utf8_size(text) > MAX_RULESET_BYTES:
         raise RulesetError(source, "ruleset", msg("ruleset.bytes_limit", maximum=MAX_RULESET_BYTES))
     try:
         data = tomllib.loads(text)

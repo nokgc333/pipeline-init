@@ -385,6 +385,10 @@ CATALOG: dict[str, dict[str, str]] = {
         "en": "folders must not exceed {maximum} entries",
         "ja": "フォルダは {maximum} 件以内が必要",
     },
+    "ruleset.placement_limit": {
+        "en": "placement must not exceed {maximum} entries",
+        "ja": "placement は {maximum} 件以内が必要",
+    },
     "ruleset.enum_values_limit": {
         "en": "enum values must not exceed {maximum} entries",
         "ja": "列挙値は {maximum} 件以内が必要",
